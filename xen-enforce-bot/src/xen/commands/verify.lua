@@ -2,15 +2,9 @@
 COMMAND.RequireAdmin = true 
 
 function COMMAND:Execute(gc,msg,VFD,doubt, args) 
-	if (msg.reply_to_message~=nil) then
-		Verify.doTrustUser(msg.reply_to_message.from,msg.chat)
-		local name = Helpers.getMentionName(msg.reply_to_message.from);
-		msg:replyLocalizedMessage(gc:getString("language"),"verify/userVerified",name)
-	else 
-		msg:replyLocalizedMessage(gc:getString("language"),"verify/manualVerifyFail",name)
+	if (msg.reply_to_message==nil) then
+		msg:replyLocalizedMessage(gc:getString("language"),"verify/manualVerifyFail")
 		return false
 	end
-	--msg:replyLocalizedMessage()
-	-- verify/userVerified
-
+	Verify.manualVerify(gc,msg)
 end 

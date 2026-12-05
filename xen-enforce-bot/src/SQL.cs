@@ -17,8 +17,9 @@ namespace XenfbotDN {
             username = user1;
             password = password1;
             database = db1;
-            cstring = string.Format("server={0};user={1};database={2};port=3306;password={3}", host, username, database,
-                password);
+            // utf8mb4 keeps Cyrillic, emoji and other non-Latin text intact.
+            cstring = string.Format("server={0};user={1};database={2};port=3306;charset=utf8mb4;password={3}", host,
+                username, database, password);
             return true;
         }
 

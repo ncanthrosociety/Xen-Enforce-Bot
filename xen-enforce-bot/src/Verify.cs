@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Data;
+using System.Net;
 
 namespace XenfbotDN {
     public class VerifyData {
@@ -61,6 +62,9 @@ namespace XenfbotDN {
     public static class Verify {
         private static readonly int delay = 15;
         private static int last;
+
+        // Shorter custom welcomes are not used.
+        private const int minimumWelcomeLength = 10;
 
         public static void runTask() {
             if (Helpers.getUnixTime() < last + delay) {
@@ -148,13 +152,19 @@ namespace XenfbotDN {
             return new VerifyData(dr0[0]);
         }
 
-        public static bool doTrustUser(TGUser user, TGChat chat) {
-            var ra = 0;
-            SQL.NonQuery(
-                $"UPDATE `verify` SET `trusted`=TRUE `tverified`={Helpers.getUnixTime()} WHERE `user`={user.id} AND `group`={chat.id}",
-                out ra);
-
-            return ra > 0;
+        // Handles /xeverify sent as a reply: verifies the author of the replied-to message,
+        // or the members it announces if it is a join message.
+        public static void manualVerify(GroupConfigurationObject GCO, TGMessage command) {
+            var target = command.reply_to_message;
+            foreach (var user in target.new_chat_members ?? new[] { target.from }) {
+                var ra = 0;
+                var saved = SQL.NonQuery(
+                    $"UPDATE `verify` SET `verified`=TRUE, `trusted`=TRUE, `tverified`={Helpers.getUnixTime()} WHERE `user`={user.id} AND `group`={command.chat.id}",
+                    out ra);
+                var result = !saved ? "config/somethingWrong" :
+                    ra > 0 ? "verify/manualVerifySuccess" : "verify/manualVerifyNone";
+                command.replyLocalizedMessage(GCO.getString("language"), result, Helpers.getMentionName(user));
+            }
         }
 
         public static void doCaptcha(TGUser user, TGChat chat, GroupConfigurationObject GCO, TGMessage msg) {
@@ -168,11 +178,8 @@ namespace XenfbotDN {
             var actURL = Helpers.quickFormat(ref apiEndpoint, "%s", challengeData);
             var UserName = Helpers.getMentionName(user);
             TGMessage actMessage = null;
-            if (CustomText != null && CustomText.Length > 10) {
-                CustomText = Helpers.quickFormat(ref CustomText, "%NAME", UserName);
-                CustomText = Helpers.quickFormat(ref CustomText, "%ACTURL", actURL);
-                CustomText = Helpers.quickFormat(ref CustomText, "%DURATION", delayDelay.ToString());
-                actMessage = sendFormatted(chat, CustomText);
+            if (CustomText != null && CustomText.Length > minimumWelcomeLength) {
+                actMessage = sendFormatted(chat, fillWelcome(CustomText, UserName, actURL, delayDelay));
             }
 
             // Fall back to the built-in welcome so the member still receives a link.
@@ -191,6 +198,33 @@ namespace XenfbotDN {
             //(user, chat, actMessage, config, challengeData, delay, message)
 
             addInstance(user, chat, actMessage, GCO, challengeData, delayDelay, msg);
+        }
+
+        private static string fillWelcome(string template, string name, string url, int minutes) {
+            return template.Replace("%NAME", name).Replace("%ACTURL", url)
+                .Replace("%DURATION", minutes.ToString());
+        }
+
+        // Saves the text after the command as the welcome message, once Telegram has accepted a
+        // preview of it. Returns the localization key of the reply.
+        public static string setWelcomeMessage(GroupConfigurationObject GCO, TGMessage command, int start) {
+            var text = command.text.Substring(start).TrimEnd();
+            if (!text.Contains("%ACTURL")) {
+                return "config/messageHelp";
+            }
+
+            if (text.Length <= minimumWelcomeLength) {
+                return "config/messageTooShort";
+            }
+
+            var name = command.from.is_bot ? "NewMember" : WebUtility.HtmlEncode(Helpers.getMentionName(command.from));
+            var url = Config.getValue("APIEndpoint").Replace("%s", "preview");
+            var preview = fillWelcome(text, name, url, GCO.getInt("verifydelay"));
+            if (Telegram.sendMessage(command.chat, preview, "HTML") == null) {
+                return "config/messageRejected";
+            }
+
+            return GCO.modify("verifyask", text) ? "config/messageSet" : "config/somethingWrong";
         }
 
         // Tries HTML first, then the same text without formatting.
