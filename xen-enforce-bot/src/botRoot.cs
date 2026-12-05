@@ -81,37 +81,52 @@ namespace XenfbotDN {
             return Helpers.getUnixTime() - lastChanged > maxMessageAgeSeconds;
         }
 
+        private static void handleNewMembers(GroupConfigurationObject gc, TGMessage msg, VerifyData VFD,
+            bool doubt) {
+            var langcode = "en"; // default language is englsh
+            foreach (var member in msg.new_chat_members) {
+                if (member.username == root.botUsername) {
+                    var cl1 = Localization.getLanguageInfo(langcode);
+                    var cl = Localization.getStringLocalized(langcode, "locale/currentLangName");
+                    var smsg = Localization.getStringLocalized(langcode, "basic/xenfbot",
+                        " BRN 'MASTER' 4.0.8 (Noodle Dragon) ", cl, cl1.authors, cl1.version,
+                        "contact@ncanthrosociety.com");
+                    smsg += "\n\n";
+                    smsg += Localization.getStringLocalized(langcode, "basic/welcome");
+
+                    msg.replySendMessage(smsg);
+                }
+
+                if (!member.is_bot) {
+                    root.callHook.Call("NewChatMember", gc, msg, VFD, doubt, member);
+                }
+            }
+        }
+
         public static void processIndividualUpdate(TGUpdate update) {
             var msg = update.message;
-            if (msg.from.is_bot) // Don't process updates from other bots
+            if (msg.from.is_bot) // Don't act on messages from other bots
             {
+                // Members added by a bot or an anonymous admin still have to be challenged. The
+                // filters for the sender's own messages do not apply.
+                if (msg.new_chat_members != null) {
+                    handleNewMembers(GroupConfiguration.getConfig(msg.chat.id), msg, null, false);
+                }
+                // Anonymous admins arrive as a bot, and may run commands.
+                else if (msg.isFromAnonymousAdmin() && msg.text != null) {
+                    root.callHook.Call("OnAnonymousAdminMessage",
+                        GroupConfiguration.getConfig(msg.chat.id), msg);
+                }
+
                 return;
             }
 
-            var langcode = "en"; // default language is englsh
             var gc = GroupConfiguration.getConfig(update.message.chat.id);
             var VFD = Verify.getVerifyData(update.message.from, update.message.chat, update.message);
             var doubt = Verify.checkDoubt(update.message.from, update.message.chat);
             // Do captcha
             if (msg.new_chat_members != null) {
-                var ncm = msg.new_chat_members;
-                for (var i = 0; i < ncm.Length; i++) {
-                    if (ncm[i].username == root.botUsername) {
-                        var cl1 = Localization.getLanguageInfo(langcode);
-                        var cl = Localization.getStringLocalized(langcode, "locale/currentLangName");
-                        var smsg = Localization.getStringLocalized(langcode, "basic/xenfbot",
-                            " BRN 'MASTER' 4.0.8 (Noodle Dragon) ", cl, cl1.authors, cl1.version,
-                            "contact@ncanthrosociety.com");
-                        smsg += "\n\n";
-                        smsg += Localization.getStringLocalized(langcode, "basic/welcome");
-
-                        msg.replySendMessage(smsg);
-                    }
-
-                    if (!ncm[i].is_bot) {
-                        root.callHook.Call("NewChatMember", gc, msg, VFD, doubt, ncm[i]);
-                    }
-                }
+                handleNewMembers(gc, msg, VFD, doubt);
             }
 
             if (msg.text != null) {

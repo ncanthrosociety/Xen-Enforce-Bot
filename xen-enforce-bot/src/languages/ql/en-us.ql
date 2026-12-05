@@ -15,6 +15,8 @@ verify/userVerified|{0} has successfully completed verification.
 verify/userKicked|{0} was removed from the chat because they failed to verify.
 verify/userKickedDoubt| {0} was removed from the chat -- if they're not a bot, they can rejoin in two minutes.
 verify/manualVerifyFail|You must reply to a message to use this function.
+verify/manualVerifySuccess|{0} has been verified.
+verify/manualVerifyNone|There is no verification on record for {0}.
 #INFO
 info/github|https://github.com/ncanthrosociety/Xen-Enforce-Bot
 
@@ -41,6 +43,8 @@ config/kicktimeChanged|Successfully changed the verification time to {0} minutes
 config/mediaTimeChanged|Successfully changed the media delay to {0} hours.
 config/messageHelp|The attribute %ACTURL must appear in this message. You can also have %NAME and %DURATION.
 config/messageSet|The join message has been successfully changed.
+config/messageTooShort|That join message is too short. Please write more than 10 characters, including %ACTURL.
+config/messageRejected|Telegram rejected that message, so the join message was not changed: {0}
 
 #FEATURES
 feature/attackOn|Attack mode ENABLED. No new members will be accepted.

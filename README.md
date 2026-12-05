@@ -26,11 +26,11 @@ Here's a list of available filter names:
 
 Some other configuration commands:
 
-`/xesetmessage <message>` | Will set the message displayed upon join, must contain `%ACTURL`.
+`/xesetmessage <message>` | Will set the message displayed upon join. It must contain `%ACTURL`, be longer than 10 characters, and any HTML must be accepted by Telegram. The bot posts a preview before saving.
 
 `/xesetverifytime <time>` | sets the time a user has to verify in minutes
 
-`/xeverify` | (CURRENTLY BROKEN) Reply to the join message (or any other message from the user that joined) with this command to manually verify them.
+`/xeverify` | Reply to the join message (or any other message from the user that joined) with this command to manually verify them.
 
 `/xeattackenable` | Enables attack mode, kicks all new joins with no prompt, will delete / cleanup all join messages from new joins.
 

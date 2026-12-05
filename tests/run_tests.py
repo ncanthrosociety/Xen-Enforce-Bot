@@ -92,6 +92,16 @@ def expect_sent(fragment, timeout=30):
                     lambda: [t for t in sent() if fragment in t], timeout)[-1]
 
 
+def expect_new(seen, fragment, timeout=30):
+    """Like expect_sent, ignoring the first `seen` messages."""
+    return wait_for(lambda: f"a new message containing {fragment!r}; sent: {sent()}",
+                    lambda: [t for t in sent()[seen:] if fragment in t], timeout)[-1]
+
+
+def setting(column):
+    return sql(f"SELECT {column} FROM configs WHERE groupid={GROUP};")[:-1]
+
+
 def wait_polls(count=3):
     """Waits until the bot has polled `count` more times, so queued work is done."""
     start = http("/")["polls"]
@@ -145,8 +155,9 @@ def test_setmessage_first_from_new_group():
     prepare()
     push(message("/xesetmessage@TestBot Complete the CAPTCHA here: %ACTURL"))
     expect_sent(SAVED)
+    seen = len(sent())
     push(join())
-    welcome = expect_sent("Complete the CAPTCHA here: https://verify.example.org/")
+    welcome = expect_new(seen, "Complete the CAPTCHA here: https://verify.example.org/")
     assert welcome.startswith("Complete"), welcome
 
 
@@ -283,6 +294,207 @@ def test_update_that_kills_the_bot_is_not_redelivered():
     start_bot()
     wait_polls()
     assert len(calls("sendMessage")) == 1, calls("sendMessage")
+
+
+# --- Task 6: commands followed by a new line ----------------------------------
+
+def test_newline_after_command():
+    prepare(existing_group=True)
+    for command in ("/xesetmessage", "/xesetmessage@TestBot"):
+        seen = len(sent())
+        push(message(command + "\nLine one of %NAME\nline two %ACTURL"))
+        expect_new(seen, SAVED)
+        assert setting("verifyask") == "Line one of %NAME\nline two %ACTURL", setting("verifyask")
+    push(message("/xesetverifytime\n12"))
+    expect_sent("verification time to 12 minutes")
+
+
+# --- Task 7: unusable welcome messages are rejected ---------------------------
+
+OLD = "Old welcome %ACTURL"
+
+
+def expect_rejected(text, reason):
+    prepare()
+    add_group({"verifyask": f"'{OLD}'"})
+    push(message("/xesetmessage " + text))
+    expect_sent(reason)
+    wait_polls()
+    assert setting("verifyask") == OLD, setting("verifyask")
+    assert not [t for t in sent() if SAVED in t], sent()
+
+
+def test_reject_message_without_link():
+    expect_rejected("Please verify at ACTURL friends", "%ACTURL must appear")
+
+
+def test_reject_message_too_short():
+    expect_rejected("Hi %ACTURL", "too short")
+
+
+def test_reject_message_with_bad_html():
+    expect_rejected("Hi <friend>, verify at %ACTURL", "can't parse entities")
+
+
+def test_accepted_message_is_previewed():
+    prepare(existing_group=True)
+    push(message("/xesetmessage <b>Hello</b> %NAME, %DURATION minutes: %ACTURL"))
+    expect_sent(SAVED)
+    preview = calls("sendMessage", accepted_only=True)[0]
+    assert preview["parse_mode"] == "HTML", preview
+    assert preview["text"].startswith("<b>Hello</b> "), preview
+    assert "%" not in preview["text"].split("https://")[0], preview
+
+
+def test_failed_save_is_not_confirmed():
+    prepare()
+    add_group({"verifyask": f"'{OLD}'"})
+    sql("CREATE TRIGGER refuse BEFORE UPDATE ON configs FOR EACH ROW "
+        "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='test refusal';")
+    try:
+        push(message("/xesetmessage A new welcome %ACTURL"))
+        expect_sent("couldn't save")
+        wait_polls()
+        assert not [t for t in sent() if SAVED in t], sent()
+    finally:
+        sql("DROP TRIGGER refuse;")
+
+
+# --- Task 8: Cyrillic and emoji -----------------------------------------------
+
+def test_cyrillic_and_emoji_round_trip():
+    prepare(existing_group=True)
+    text = "Привет %NAME 🎉 café %ACTURL"
+    push(message("/xesetmessage " + text))
+    expect_sent(SAVED)
+    assert setting("verifyask") == text, setting("verifyask")
+    seen = len(sent())
+    push(join())
+    expect_new(seen, "Привет Alice 🎉 café https://")
+
+
+def test_accented_message_is_stored_correctly():
+    prepare(existing_group=True)
+    push(message("/xesetmessage Café Zürich %ACTURL"))
+    expect_sent(SAVED)
+    assert setting("verifyask") == "Café Zürich %ACTURL", setting("verifyask")
+
+
+def test_existing_accented_message_reads_the_same():
+    prepare()
+    add_group({"verifyask": "'Café Zürich, señor %ACTURL'"})
+    push(join())
+    expect_sent("Café Zürich, señor https://")
+
+
+def test_cyrillic_name_in_filter_reply():
+    prepare()
+    add_group({"attackmode": "1"})
+    boris = {"id": 555, "is_bot": False, "first_name": "Борис"}
+    push(message(new_chat_members=[boris]))
+    expect_sent("Борис was removed")
+
+
+# --- Task 9: /xeverify --------------------------------------------------------
+
+BOB = {"id": 777, "is_bot": False, "first_name": "Bob"}
+
+
+def verified_flags():
+    return sql(f"SELECT verified, trusted FROM verify WHERE `group`={GROUP} AND `user`={ALICE['id']};").split()
+
+
+def check_manual_verify(joined):
+    prepare(existing_group=True)
+    push(joined)
+    wait_for("a verify row", lambda: verify_rows() == 1)
+    push(message("/xeverify", reply_to_message=joined))
+    expect_sent("Alice has been verified")
+    assert verified_flags() == ["1", "1"], verified_flags()
+    sql("UPDATE verify SET texpire=1;")
+    time.sleep(20)  # Longer than the interval between expiry checks.
+    assert not calls("kickChatMember"), calls("kickChatMember")
+    assert verify_rows() == 1
+
+
+def test_xeverify_join_message():
+    check_manual_verify(join())
+
+
+def test_xeverify_member_added_by_someone_else():
+    check_manual_verify(message(new_chat_members=[ALICE], **{"from": BOB}))
+
+
+def test_xeverify_with_nothing_to_verify():
+    prepare(existing_group=True)
+    push(message("/xeverify", reply_to_message=message("hello")))
+    expect_sent("no verification on record for Alice")
+    push(message("/xeverify"))
+    expect_sent("You must reply")
+
+
+# --- Task 10: anonymous admins ------------------------------------------------
+
+ANONYMOUS = {"id": 1087968824, "is_bot": True, "first_name": "Group", "username": "GroupAnonymousBot"}
+
+
+def test_anonymous_admin_can_set_the_message():
+    prepare(existing_group=True)
+    push(message("/xesetmessage Anonymous welcome %ACTURL",
+                 sender_chat={"id": GROUP}, **{"from": ANONYMOUS}))
+    expect_sent(SAVED)
+    assert setting("verifyask") == "Anonymous welcome %ACTURL"
+
+
+def test_other_bots_and_channels_cannot_run_commands():
+    prepare()
+    add_group({"verifyask": f"'{OLD}'"})
+    other = {"id": 42, "is_bot": True, "first_name": "Other"}
+    channel = {"id": 136817688, "is_bot": True, "first_name": "Channel", "username": "Channel_Bot"}
+    push(message("/xesetmessage From a bot %ACTURL", **{"from": other}))
+    push(message("/xesetmessage From a channel %ACTURL", sender_chat={"id": -100555}, **{"from": channel}))
+    wait_polls(5)
+    assert sent() == [], sent()
+    assert setting("verifyask") == OLD
+
+
+# --- Task 14: members added by a bot or anonymous admin are challenged --------
+
+OTHER_BOT = {"id": 42, "is_bot": True, "first_name": "Other", "username": "OtherBot"}
+
+
+def check_added_member_is_challenged(sender, **extra):
+    prepare(existing_group=True)
+    push(message(new_chat_members=[ALICE], **{"from": sender}, **extra))
+    expect_sent(DEFAULT_WELCOME)
+    wait_for("a verify row for the new member", lambda: sql(
+        f"SELECT `user` FROM verify WHERE `group`={GROUP};").split() == [str(ALICE["id"])])
+
+
+def test_member_added_by_anonymous_admin_is_challenged():
+    check_added_member_is_challenged(ANONYMOUS, sender_chat={"id": GROUP})
+
+
+def test_member_added_by_another_bot_is_challenged():
+    check_added_member_is_challenged(OTHER_BOT)
+
+
+def test_added_bots_are_not_challenged():
+    prepare(existing_group=True)
+    push(message(new_chat_members=[{"id": 43, "is_bot": True, "first_name": "Helper"}],
+                 **{"from": OTHER_BOT}))
+    wait_polls(5)
+    assert sent() == [], sent()
+    assert verify_rows() == 0
+
+
+def test_bot_introduces_itself_when_added_anonymously():
+    prepare()
+    me = {"id": 1, "is_bot": True, "first_name": "Test", "username": "TestBot"}
+    push(message(new_chat_members=[me], sender_chat={"id": GROUP}, **{"from": ANONYMOUS}))
+    expect_sent("Welcome to Xen Enforce bot")
+    wait_polls()
+    assert verify_rows() == 0
 
 
 # --- runner -------------------------------------------------------------------

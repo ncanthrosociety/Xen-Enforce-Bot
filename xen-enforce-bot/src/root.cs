@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Text;
 using System.Threading;
 using NLua;
 using XenfbotDN.LStateLibaries;
@@ -74,6 +75,7 @@ namespace XenfbotDN {
 
             /// Setup Lua State
             LuaState = new Lua();
+            LuaState.State.Encoding = Encoding.UTF8; // otherwise non-ASCII text passing through Lua becomes "?"
             LuaState.LoadCLRPackage(); // Initialize CLR for lua state
             File.Setup(LuaState);
             LuaString.Setup(LuaState);

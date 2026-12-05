@@ -12,10 +12,10 @@ end
 
 
 local function OnMessage(gc,msg, VFD, doubt)
-	local mtext = string.explode(msg.text," ")
+	local mtext = string.explode(msg.text) -- splits on any whitespace, including new lines
 	local lc 
 
-	if mtext~=nil then 
+	if mtext~=nil and mtext[1]~=nil then 
 		mtext[1] = Helpers.quickFormat(mtext[1], "@" .. root.botUsername, "") -- strips bot username from bot commands
 		--print(mtext[1])
 		local cmdLookup = Commands.CommandTable[mtext[1]]
@@ -40,3 +40,4 @@ local function OnMessage(gc,msg, VFD, doubt)
 	end 
 end 
 modhook.Add("OnTextMessage","commands",OnMessage)
+modhook.Add("OnAnonymousAdminMessage","commands",OnMessage)

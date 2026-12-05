@@ -107,6 +107,7 @@ namespace XenfbotDN {
         public TGUser[] new_chat_members;
         public TGPhotoSize[] photo;
         public TGMessage reply_to_message;
+        public TGChat sender_chat;
         public string text;
         public TGVideo video;
         public TGVideoNote video_note;
@@ -149,7 +150,16 @@ namespace XenfbotDN {
             return false;
         }
 
+        // An admin posting anonymously is shown as the group itself.
+        public bool isFromAnonymousAdmin() {
+            return sender_chat != null && chat != null && sender_chat.id == chat.id;
+        }
+
         public bool isSenderAdmin() {
+            if (isFromAnonymousAdmin()) {
+                return true;
+            }
+
             var ChatMem = Telegram.getChatMember(chat, from);
             if (ChatMem.status == "creator" || ChatMem.status == "admin" || ChatMem.status == "administrator") {
                 return true;
