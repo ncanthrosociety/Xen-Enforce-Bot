@@ -1,5 +1,4 @@
 ﻿using System;
-using System.IO;
 using System.Text;
 
 namespace XenfbotDN {
@@ -62,21 +61,18 @@ namespace XenfbotDN {
             Console.ForegroundColor = ConsoleColor.White;
         }
 
-        public static string getStack() {
-            return Environment.StackTrace;
-        }
-
-        public static string writeStack(string data) {
-            var q = Guid.NewGuid();
-            var gid = q.ToString();
-
-            if (!Directory.Exists("exfs")) {
-                Directory.CreateDirectory("exfs");
+        // Writes an error to the log and returns a short tag that can be quoted in chat.
+        // Do not add Environment.StackTrace here: reading it while handling a .NET
+        // exception raised through Lua crashes the process.
+        public static string reportError(string context, object error) {
+            var tag = Guid.NewGuid().ToString("N").Substring(0, 8);
+            Console.WriteLine($"[error {tag}] {context}: {error}");
+            var inner = (error as Exception)?.InnerException;
+            if (inner != null) {
+                Console.WriteLine($"[error {tag}] caused by: {inner}");
             }
 
-            File.WriteAllText("exfs/" + gid + ".stk", data);
-
-            return gid;
+            return tag;
         }
 
         //https://stackoverflow.com/questions/11743160/how-do-i-encode-and-decode-a-base64-string

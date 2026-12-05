@@ -68,33 +68,43 @@ namespace XenfbotDN {
             }
 
             last = Helpers.getUnixTime();
-            var data = SQL.Query("SELECT * FROM `verify` WHERE `verified`=false OR `notified`=false");
+            var data = SQL.QueryOrThrow("SELECT * FROM `verify` WHERE `verified`=false OR `notified`=false");
 
             foreach (DataRow row in data) {
-                var groupID = (long)row["group"];
-                var GCO = GroupConfiguration.getConfig(groupID);
-                var verified = (bool)row["verified"];
-                var notified = (bool)row["notified"];
-                var whenexpire = (int)row["texpire"];
-                var user = (long)row["user"];
-                var mid = (long)row["message"];
-                var jmid = (long)row["joinmessage"];
+                // One failing record must not hold up all the others.
+                try {
+                    processRecord(row);
+                }
+                catch (Exception E) {
+                    Helpers.reportError($"verification record {row["uid"]}", E);
+                }
+            }
+        }
 
-                if (verified == false) {
-                    //Console.WriteLine($"{whenexpire} -- {Helpers.getUnixTime()}");
-                    if (whenexpire < Helpers.getUnixTime()) {
-                        doRemoval(user, mid, groupID, GCO, jmid);
-                    }
+        private static void processRecord(DataRow row) {
+            var groupID = (long)row["group"];
+            var GCO = GroupConfiguration.getConfig(groupID);
+            var verified = (bool)row["verified"];
+            var notified = (bool)row["notified"];
+            var whenexpire = (int)row["texpire"];
+            var user = (long)row["user"];
+            var mid = (long)row["message"];
+            var jmid = (long)row["joinmessage"];
+
+            if (verified == false) {
+                //Console.WriteLine($"{whenexpire} -- {Helpers.getUnixTime()}");
+                if (whenexpire < Helpers.getUnixTime()) {
+                    doRemoval(user, mid, groupID, GCO, jmid);
                 }
-                else if ((notified == false) & verified) {
-                    doNotify(user, mid, groupID, GCO, jmid);
-                }
+            }
+            else if ((notified == false) & verified) {
+                doNotify(user, mid, groupID, GCO, jmid);
             }
         }
 
         public static bool checkDoubt(TGUser user, TGChat chat) {
             var dr0 =
-                SQL.Query($"SELECT * FROM `verify_doubt` WHERE `user`={user.id} AND `group`={chat.id}");
+                SQL.QueryOrThrow($"SELECT * FROM `verify_doubt` WHERE `user`={user.id} AND `group`={chat.id}");
             if (dr0.Count == 0) {
                 return false;
             }
@@ -130,7 +140,7 @@ namespace XenfbotDN {
             var ra = 0;
             var messageID = 0;
             var dr0 =
-                SQL.Query($"SELECT * FROM `verify` WHERE `user`={user.id} AND `group`={chat.id} ORDER BY `uid` DESC");
+                SQL.QueryOrThrow($"SELECT * FROM `verify` WHERE `user`={user.id} AND `group`={chat.id} ORDER BY `uid` DESC");
             if (dr0.Count == 0) {
                 return null;
             }
@@ -157,27 +167,35 @@ namespace XenfbotDN {
             var challengeData = Helpers.Base64Encode(user.id + chat.id.ToString());
             var actURL = Helpers.quickFormat(ref apiEndpoint, "%s", challengeData);
             var UserName = Helpers.getMentionName(user);
-            var regularLocalization = Localization.getStringLocalized(GCO.getString("language"),
-                "captcha/userWelcome", UserName, delayDelay, actURL);
-
-            if (CustomText != null) {
-                if (CustomText.Length > 10) {
-                    CustomText = Helpers.quickFormat(ref CustomText, "%NAME", UserName);
-                    CustomText = Helpers.quickFormat(ref CustomText, "%ACTURL", actURL);
-                    CustomText = Helpers.quickFormat(ref CustomText, "%DURATION", delayDelay.ToString());
-                    regularLocalization = CustomText;
-                }
+            TGMessage actMessage = null;
+            if (CustomText != null && CustomText.Length > 10) {
+                CustomText = Helpers.quickFormat(ref CustomText, "%NAME", UserName);
+                CustomText = Helpers.quickFormat(ref CustomText, "%ACTURL", actURL);
+                CustomText = Helpers.quickFormat(ref CustomText, "%DURATION", delayDelay.ToString());
+                actMessage = sendFormatted(chat, CustomText);
             }
 
-            var actMessage = Telegram.sendMessage(chat, regularLocalization, "HTML");
+            // Fall back to the built-in welcome so the member still receives a link.
             if (actMessage == null) {
-                Console.WriteLine("Parse error sending message. Re-sending without parsemode");
-                actMessage = Telegram.sendMessage(chat, regularLocalization);
+                var defaultText = Localization.getStringLocalized(GCO.getString("language"),
+                    "captcha/userWelcome", UserName, delayDelay, actURL);
+                actMessage = sendFormatted(chat, defaultText);
+            }
+
+            // Without a delivered link the member cannot verify, so they must not be put on a timer.
+            if (actMessage == null) {
+                Helpers.warn($"No challenge could be delivered to user {user.id} in chat {chat.id}.");
+                return;
             }
 
             //(user, chat, actMessage, config, challengeData, delay, message)
 
             addInstance(user, chat, actMessage, GCO, challengeData, delayDelay, msg);
+        }
+
+        // Tries HTML first, then the same text without formatting.
+        private static TGMessage sendFormatted(TGChat chat, string text) {
+            return Telegram.sendMessage(chat, text, "HTML") ?? Telegram.sendMessage(chat, text);
         }
 
         public static void doNotify(long user, long mid, long groupID, GroupConfigurationObject GCO, long jmid) {

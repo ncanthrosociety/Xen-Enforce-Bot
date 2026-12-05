@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Specialized;
+using System.IO;
 using System.Net;
 using System.Text;
 using Newtonsoft.Json;
@@ -9,9 +10,17 @@ namespace XenfbotDN {
     internal static class Telegram {
         public const string tag = "xenfbot@telegram";
         private static string APIKey;
-        private static readonly string APIPath = "https://api.telegram.org/bot{0}/";
+        private static string APIPath = "https://api.telegram.org/bot{0}/";
         private static JsonSerializer serializer;
         public static string lastError;
+
+        // Points the bot at another API server. Used by the tests; unset means Telegram.
+        public static void SetAPIBase(string baseUrl) {
+            if (!string.IsNullOrEmpty(baseUrl)) {
+                APIPath = baseUrl.TrimEnd('/') + "/bot{0}/";
+                Helpers.writeOut(tag, "Using a non-default API server.");
+            }
+        }
 
         public static void SetAPIKey(string aik) {
             APIKey = aik;
@@ -47,6 +56,15 @@ namespace XenfbotDN {
             }
 
             return null;
+        }
+
+        // Asking for updates after this one tells Telegram it has been received.
+        public static bool acknowledgeUpdate(long updateID) {
+            var b = new NameValueCollection();
+            b["offset"] = (updateID + 1).ToString();
+            b["limit"] = "1";
+
+            return apiGetRequest("getUpdates", b).ok;
         }
 
         public static TGChatMember getChatMember(TGChat chat, TGUser user) {
@@ -172,17 +190,7 @@ namespace XenfbotDN {
         }
 
         public static TGMessage sendMessage(TGChat chat, string message) {
-            var b = new NameValueCollection();
-            b["chat_id"] = chat.id.ToString();
-            b["text"] = message;
-            Console.WriteLine($"Send message to {chat.id} | {message}");
-            var resp = apiGetRequest("sendMessage", b);
-
-            if (resp.ok) {
-                return serializer.Deserialize<TGMessage>(resp.result.CreateReader());
-            }
-
-            return null;
+            return sendMessage(chat, message, null);
         }
 
 
@@ -225,22 +233,40 @@ namespace XenfbotDN {
             return false;
         }
 
+        // Returns null if Telegram did not accept the message; the reason is in the log.
         public static TGMessage sendMessage(TGChat chat, string message, string parse_mode) {
             var b = new NameValueCollection();
 
             b["chat_id"] = chat.id.ToString();
             b["text"] = message;
-            b["parse_mode"] = parse_mode;
-            Console.WriteLine($"Send message to {chat.id} | {message}");
-            var resp = apiGetRequest("sendMessage", b);
-            var rede = resp.result.CreateReader();
-            if (resp.ok) {
-                return serializer.Deserialize<TGMessage>(rede);
+            if (parse_mode != null) {
+                b["parse_mode"] = parse_mode;
             }
 
-            lastError = serializer.Deserialize<string>(rede);
+            Console.WriteLine($"Send message to {chat.id} | {message}");
+            var resp = apiGetRequest("sendMessage", b);
+
+            if (resp.ok) {
+                return serializer.Deserialize<TGMessage>(resp.result.CreateReader());
+            }
 
             return null;
+        }
+
+        // Telegram explains a refused request in the "description" field of the response body.
+        private static string describeFailure(WebException failure) {
+            if (failure.Response == null) {
+                return failure.Status.ToString();
+            }
+
+            try {
+                using (var reader = new StreamReader(failure.Response.GetResponseStream())) {
+                    return (string)JObject.Parse(reader.ReadToEnd())["description"] ?? failure.Message;
+                }
+            }
+            catch (Exception) {
+                return failure.Message;
+            }
         }
 
         public static TGResponse apiGetRequest(string req, NameValueCollection para) {
@@ -256,7 +282,9 @@ namespace XenfbotDN {
                     return new TGResponse { ok = (bool)tree["ok"], result = tree["result"] };
                 }
                 catch (WebException F) {
-                    lastError = F.ToString();
+                    lastError = describeFailure(F);
+                    // The request address contains the bot token, so only the method name is logged.
+                    Helpers.warn($"Telegram {req} failed: {lastError}");
                     return new TGResponse { ok = false };
                 }
             }
