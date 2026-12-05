@@ -1,0 +1,41 @@
+# Test stack: the real bot and database against a fake Telegram API.
+# Run it through ./tests/run.sh. All credentials here are throwaway test values.
+name: xeb-test
+
+services:
+  database:
+    image: percona/percona-xtradb-cluster:5.7
+    environment:
+      MYSQL_ROOT_PASSWORD: test-only
+      MYSQL_DATABASE: xenfbot
+      MYSQL_USER: xenfbot
+      MYSQL_PASSWORD: test-only
+      CLUSTER_NAME: xeb-test
+    volumes:
+      - ../infrastructure/database/docker-entrypoint-initdb.d:/docker-entrypoint-initdb.d:ro
+    command:
+      - --early-plugin-load=keyring_file.so
+      - --keyring_file_data=/var/lib/mysql/keyring
+
+  telegram:
+    image: python:3-alpine
+    command: python -I -u /fake/fake_telegram.py
+    volumes:
+      - ./fake_telegram.py:/fake/fake_telegram.py:ro
+    ports:
+      - "127.0.0.1::8081"
+
+  bot:
+    build:
+      context: ../xen-enforce-bot/
+    environment:
+      TGAPIKey: test-token
+      TGAPIBase: http://telegram:8081
+      MySQLHost: database
+      MySQLUser: xenfbot
+      MySQLPassword: test-only
+      MySQLDatabase: xenfbot
+      APIEndpoint: https://verify.example.org/?actid=%s
+    volumes:
+      # A command that always fails, to exercise error reporting.
+      - ./forced_error.lua:/app/xen/commands/zz_forced_error.lua:ro

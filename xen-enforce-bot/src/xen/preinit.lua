@@ -17,7 +17,7 @@ function modhook.Call(hk,...)
 		for k,v in pairs(mk) do 
 			local s,e = pcall(v,...) 
 			if not s then 
-				print(e or "")
+				Helpers.reportError("hook " .. hk, e)
 			end 
 		end
 	end

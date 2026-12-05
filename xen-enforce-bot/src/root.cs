@@ -29,6 +29,7 @@ namespace XenfbotDN {
 
             /// Load telegram API
             Telegram.SetAPIKey(Config.getValue("TGAPIKey"));
+            Telegram.SetAPIBase(Config.getValue("TGAPIBase"));
             {
                 var tries = 0;
                 var me = Telegram.getMe(); // Synchronous call for result.

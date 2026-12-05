@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Data;
 
 namespace XenfbotDN {
@@ -6,8 +7,9 @@ namespace XenfbotDN {
         private static readonly Dictionary<long, GroupConfigurationObject> cache =
             new Dictionary<long, GroupConfigurationObject>();
 
+        // Returns null if the group has no settings yet.
         public static GroupConfigurationObject queryObject(long group) {
-            var data = SQL.Query($"SELECT * FROM `configs` WHERE groupid={group}");
+            var data = SQL.QueryOrThrow($"SELECT * FROM `configs` WHERE groupid={group}");
             if (data.Count == 0) {
                 return null;
             }
@@ -15,41 +17,24 @@ namespace XenfbotDN {
             return new GroupConfigurationObject(group, data[0]);
         }
 
+        // Never returns settings that were not read from the database; throws instead.
         public static GroupConfigurationObject getConfig(long group) {
-            GroupConfigurationObject ret = null;
-            var ok = cache.TryGetValue(group, out ret);
-            if (ok) {
-                if (ret.invalidated) {
-                    ret = queryObject(group);
-                    cache[group] = ret;
-                    return ret;
-                }
-
+            if (cache.TryGetValue(group, out var ret) && !ret.invalidated) {
                 return ret;
             }
 
             ret = queryObject(group);
-            if (ret != null) {
-                cache[group] = ret;
-                return ret;
+            if (ret == null) {
+                // The text columns are listed because some databases have no default for them.
+                SQL.NonQuery(
+                    $"INSERT INTO `configs` (groupid,language,verifyask,verifymessage) VALUES({group},'en','','')",
+                    out _);
+                ret = queryObject(group) ??
+                      throw new InvalidOperationException($"Could not create settings for group {group}.");
             }
 
-            var ra = 0;
-            // The text columns are listed because some databases have no default for them.
-            ok = SQL.NonQuery(
-                $"INSERT INTO `configs` (groupid,language,verifyask,verifymessage) VALUES({group},'en','','')",
-                out ra);
-            if (!ok) {
-                Helpers.warn($"Could not create settings for group {group}: {SQL.getLastError()}");
-            }
-
-            ret = queryObject(group);
-            if (ret != null) {
-                cache[group] = ret;
-                return ret;
-            }
-
-            return new GroupConfigurationObject(group);
+            cache[group] = ret;
+            return ret;
         }
     }
 
@@ -62,10 +47,6 @@ namespace XenfbotDN {
             groupID = Gid;
             data = qData;
         }
-
-        public GroupConfigurationObject(long Gid) {
-            groupID = Gid;
-        } // ugh god.
 
         public object getObject(string name) {
             if (data == null) {

@@ -6,7 +6,9 @@ namespace XenfbotDN {
     public static class botRoot {
         private static long lastUpdate;
         private static Dictionary<long, bool> groupError = new Dictionary<long, bool>();
-        private static bool allowProcessUpdates;
+
+        // Messages older than this are ignored, except joins.
+        private const int maxMessageAgeSeconds = 300;
 
         public static void Enter() {
             while (true) {
@@ -16,7 +18,7 @@ namespace XenfbotDN {
                     Cleanup.runTask();
                 }
                 catch (Exception E) {
-                    Helpers.writeStack(E.ToString());
+                    Helpers.reportError("main loop", E);
                     Thread.Sleep(500);
                 }
             }
@@ -30,40 +32,53 @@ namespace XenfbotDN {
             }
 
             Console.WriteLine("Updates: {0}", up.Length);
-            if (up.Length == 0) {
-                allowProcessUpdates = true;
-            }
 
             for (var i = 0; i < up.Length; i++) {
                 var currentUpdate = up[i];
-                if (currentUpdate.update_id >= lastUpdate) {
-                    lastUpdate = currentUpdate.update_id + 1;
+
+                // Confirm before handling, so an update that brings the bot down is not delivered again.
+                // If Telegram cannot be told, leave this and later updates for the next poll.
+                if (!Telegram.acknowledgeUpdate(currentUpdate.update_id)) {
+                    return;
                 }
+
+                lastUpdate = currentUpdate.update_id + 1;
 
                 if (currentUpdate.edited_message != null) {
                     currentUpdate.message = currentUpdate.edited_message; // ahax.
                 }
 
-                if (allowProcessUpdates) {
 #if DEBUG
-                    //Console.WriteLine(JsonConvert.SerializeObject(currentUpdate));
+                //Console.WriteLine(JsonConvert.SerializeObject(currentUpdate));
 #endif
 
-                    {
-                        if (currentUpdate.message != null) {
-                            try {
-                                processIndividualUpdate(currentUpdate);
-                            }
-                            catch (Exception E) {
-                                Helpers.writeStack(E.ToString());
-                            }
-                        }
-                    }
+                if (currentUpdate.message == null) {
+                    continue;
                 }
-                else {
-                    Console.WriteLine("Skipping update due to startup condition....");
+
+                if (isStale(currentUpdate.message)) {
+                    Console.WriteLine($"Ignoring old message in update {currentUpdate.update_id}.");
+                    continue;
+                }
+
+                try {
+                    processIndividualUpdate(currentUpdate);
+                }
+                catch (Exception E) {
+                    Helpers.reportError($"update {currentUpdate.update_id}", E);
                 }
             }
+        }
+
+        // Joins are never stale: a late challenge starts a new timer, while a dropped one
+        // would let the member in unverified.
+        private static bool isStale(TGMessage msg) {
+            if (msg.new_chat_members != null) {
+                return false;
+            }
+
+            var lastChanged = Math.Max(msg.date, msg.edit_date);
+            return Helpers.getUnixTime() - lastChanged > maxMessageAgeSeconds;
         }
 
         public static void processIndividualUpdate(TGUpdate update) {

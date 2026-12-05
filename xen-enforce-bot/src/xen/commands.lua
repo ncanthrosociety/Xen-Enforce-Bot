@@ -27,7 +27,8 @@ local function OnMessage(gc,msg, VFD, doubt)
 							cmdLookup:Execute(gc,msg,VFD,doubt,mtext)
 					end)
 					if s==false then 
-						msg:replySendMessage("An exception has occured executing this command:\n\nPrimary Stack header: " .. e .. "\n\n" .. debug.traceback() .. "\n\nSecondary State Stack:\n------XEN-ENFORCE-BOT\n" .. Helpers.getStack() .. "\n\nThis is not supposed to happen, nor are you supposed to see this message if the bot is running in production mode. Please contact the bot's administrator!")
+						local tag = Helpers.reportError("command " .. cmdLookup.name, e)
+						msg:replyLocalizedMessage(gc:getString("language"),"basic/commands/commandError",tag)
 					end
 
 				else 

@@ -43,8 +43,14 @@ namespace XenfbotDN {
             }
             catch (Exception e) {
                 lastError = e.ToString();
+                Helpers.warn($"Database query failed: {e.Message}");
                 return null;
             }
+        }
+
+        // For callers that cannot carry on without an answer.
+        public static DataRowCollection QueryOrThrow(string query) {
+            return Query(query) ?? throw new InvalidOperationException("Database query failed.");
         }
 
         public static async Task<DataRowCollection> QueryAsync(string query) {
@@ -80,6 +86,7 @@ namespace XenfbotDN {
             }
             catch (Exception E) {
                 lastError = E.ToString();
+                Helpers.warn($"Database update failed: {E.Message}");
                 rowsAffected = 0;
                 return false;
             }
