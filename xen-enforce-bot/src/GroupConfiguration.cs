@@ -35,7 +35,19 @@ namespace XenfbotDN {
             }
 
             var ra = 0;
-            ok = SQL.NonQuery($"INSERT INTO `configs` (groupid,language) VALUES({group},'en')", out ra);
+            // The text columns are listed because some databases have no default for them.
+            ok = SQL.NonQuery(
+                $"INSERT INTO `configs` (groupid,language,verifyask,verifymessage) VALUES({group},'en','','')",
+                out ra);
+            if (!ok) {
+                Helpers.warn($"Could not create settings for group {group}: {SQL.getLastError()}");
+            }
+
+            ret = queryObject(group);
+            if (ret != null) {
+                cache[group] = ret;
+                return ret;
+            }
 
             return new GroupConfigurationObject(group);
         }
