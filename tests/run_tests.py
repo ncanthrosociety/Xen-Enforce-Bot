@@ -685,6 +685,19 @@ def test_web_recaptcha_is_offered_only_when_configured():
         assert not is_verified() and captcha_requests() == [], captcha_requests()
 
 
+def test_web_verify_button_waits_for_the_captcha():
+    for index, _, _ in PAGES.values():
+        prepare_web()
+        html = page(index, actid=CHALLENGE)
+        button = re.search(r"<input[^>]*type=\"submit\"[^>]*>", html).group(0)
+        assert re.search(r"\sdisabled[\s>]", button), button
+        widget = re.search(r"<div class=\"[hg]-(?:re)?captcha\"[^>]*>", html).group(0)
+        for hook in ('data-callback="captchaPassed"', 'data-expired-callback="captchaCleared"',
+                     'data-error-callback="captchaCleared"'):
+            assert hook in widget, widget
+        assert "function captchaPassed" in html and "function captchaCleared" in html
+
+
 # --- Web: verification IDs ---------------------------------------------------
 
 def join_and_get_challenge():

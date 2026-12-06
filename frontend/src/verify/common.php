@@ -69,6 +69,17 @@
 		return is_object($verdict) && isset($verdict->success) && $verdict->success === true;
 	}
 
+	// The verify button starts disabled; the captcha widget enables it once it has a token
+	// and disables it again if that token expires or fails. The server still checks the token.
+	function captcha_button_script() {
+		echo <<<'HTML'
+<script>
+function captchaPassed() { document.getElementById('verify-button').disabled = false; }
+function captchaCleared() { document.getElementById('verify-button').disabled = true; }
+</script>
+HTML;
+	}
+
 	function go_to($page, $actid, $status) {
 		header('Location: ./' . $page . '?' . http_build_query(array('actid' => $actid, 'status' => $status)));
 		exit;

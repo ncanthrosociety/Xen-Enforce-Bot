@@ -65,9 +65,10 @@
 
 
 					<p class="w3-large w3-center">Please verify that you're human.</p>
-					<div class="g-recaptcha" data-sitekey="<?php echo h($sitekey)?>"></div>
+					<?php captcha_button_script(); ?>
+					<div class="g-recaptcha" data-sitekey="<?php echo h($sitekey)?>" data-callback="captchaPassed" data-expired-callback="captchaCleared" data-error-callback="captchaCleared"></div>
 
-					  <input type="submit" class="w3-button w3-large w3-white" value="Verify me!">
+					  <input type="submit" id="verify-button" class="w3-button w3-large w3-white" value="Verify me!" disabled>
 					<input type="hidden" id="actid" name="actid" value="<?php echo h($actid)?>">
 					<?php
 						if ($state['message'] !== null) {
