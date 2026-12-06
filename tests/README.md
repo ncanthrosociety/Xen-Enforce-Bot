@@ -9,6 +9,7 @@ and `openssl`. All credentials in the test stack are throwaway values.
 ./tests/run.sh <text>          scenarios whose name contains <text>
 ./tests/run.sh --differences   the intended differences between the current bot and its replacement
 TARGET=<name> ./tests/run.sh   run against another target (default: legacy)
+TARGET=rust ./tests/run.sh     the new program; scenarios it cannot run yet are reported PENDING
 KEEP=1 ./tests/run.sh          leave the stack running afterwards
 ```
 
@@ -23,6 +24,7 @@ KEEP=1 ./tests/run.sh          leave the stack running afterwards
 | `targets/` | One file per system under test. Everything that knows how the system works (database, containers, log wording, page names) lives here |
 | `scenarios/` | Behaviour only: no SQL, Lua, PHP or .NET specifics |
 | `compose.yaml` | The test stack for the `legacy` target |
+| `compose.rust.yaml` | The PostgreSQL used by the `rust` target and by `./tests/rust.sh` (do not run both at once) |
 
 ## Writing a scenario
 
@@ -38,3 +40,10 @@ KEEP=1 ./tests/run.sh          leave the stack running afterwards
   say how in the commit message.
 - Never print or copy the bot's blocked-phrase list. `phrase()` reads one at run
   time; no assertion message may contain it.
+
+## Pending scenarios
+
+A target lists the scenario files it can run (`RUNNABLE`); the rest are reported `PENDING`,
+and an operation a target cannot do yet raises `Pending`. Pending is not a pass: the final
+line counts passed, failed and pending separately. `scenarios/data.py` holds storage
+behaviour every target must have and runs on both.

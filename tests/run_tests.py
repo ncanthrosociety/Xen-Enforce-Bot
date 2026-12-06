@@ -10,6 +10,7 @@ sys.path.insert(0, HERE)
 import importlib  # noqa: E402
 
 import harness  # noqa: E402
+from support import Pending  # noqa: E402
 
 
 def discover():
@@ -43,19 +44,31 @@ def main():
         print(f"no scenario matches {wanted!r}")
         return 2
     failed = []
+    pending = []
+    # A target may say which scenario files it can run so far; the rest are pending.
+    runnable = getattr(harness.target, "RUNNABLE", None)
     try:
         harness.start_stack()
         for name, test in tests:
+            module = test.__module__.split(".")[-1]
+            if runnable is not None and module not in runnable:
+                pending.append(name)
+                print(f"PENDING {name} (the {harness.TARGET_NAME} target cannot run '{module}' scenarios yet)", flush=True)
+                continue
             try:
                 test()
                 print(f"PASS {name}", flush=True)
+            except Pending as why:
+                pending.append(name)
+                print(f"PENDING {name} ({why})", flush=True)
             except Exception:
                 failed.append(name)
                 print(f"FAIL {name}\n{traceback.format_exc()}", flush=True)
     finally:
         if not os.environ.get("KEEP"):
             harness.stop_stack()
-    print(f"{len(tests) - len(failed)} passed, {len(failed)} failed")
+    passed = len(tests) - len(failed) - len(pending)
+    print(f"{passed} passed, {len(failed)} failed, {len(pending)} pending")
     return 1 if failed else 0
 
 

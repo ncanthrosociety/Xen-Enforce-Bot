@@ -9,6 +9,10 @@ import urllib.request
 GROUP = -1009999
 
 # Addresses of the running stack, and where the bot's log comes from (set by the target).
+class Pending(Exception):
+    """The target cannot do this yet. The scenario is reported as pending, never as passed."""
+
+
 state = types.SimpleNamespace(fake_url=None, web_url=None, logs=lambda: "")
 
 
