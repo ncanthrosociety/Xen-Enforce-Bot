@@ -1,8 +1,10 @@
 //! All database access. SQL lives only in this module.
 
+mod attempts;
 mod configs;
 mod ids;
 mod keys;
+mod verify;
 
 use std::time::Duration;
 
@@ -16,6 +18,7 @@ use crate::crypto::Keys;
 pub use configs::{Flag, GroupSettings, NumberSetting, TextSetting};
 pub use ids::{GroupId, UserId};
 pub use keys::{KeyCheck, KeyInit};
+pub use verify::{NewVerification, Verification};
 
 static MIGRATIONS: Migrator = sqlx::migrate!("./migrations");
 

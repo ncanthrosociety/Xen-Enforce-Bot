@@ -75,6 +75,14 @@ pub async fn migrated_store() -> Store {
     store
 }
 
+/// Like [`migrated_store`], also returning the settings, to reach the same database another way.
+pub async fn migrated_store_and_settings() -> (Store, Settings) {
+    let settings = new_database().await;
+    let store = Store::connect(&settings).await.expect("connect");
+    store.migrate().await.expect("migrate");
+    (store, settings)
+}
+
 /// A plain connection pool to the same database, for checks that look beneath the store.
 pub async fn raw_pool(settings: &Settings) -> PgPool {
     let db = &settings.database;

@@ -8,7 +8,7 @@ use common::{new_database, raw_pool};
 use sqlx::PgPool;
 use xeb::config::Settings;
 use xeb::crypto::Key;
-use xeb::store::{KeyCheck, KeyInit, Store, StoreError};
+use xeb::store::{GroupId, KeyCheck, KeyInit, NewVerification, Store, StoreError, UserId};
 
 const OTHER_KEY: &str = "a-completely-different-key-0123456789ab";
 
@@ -169,13 +169,18 @@ async fn a_missing_check_with_user_data_is_refused_and_nothing_is_written() {
     let settings = new_database().await;
     let store = migrated(&settings).await;
     let pool = raw_pool(&settings).await;
-    // Stands in for a real record until the member tables exist (task T5 replaces this).
-    sqlx::query("CREATE TABLE verify (id integer)")
-        .execute(&pool)
-        .await
-        .unwrap();
-    sqlx::query("INSERT INTO verify VALUES (1)")
-        .execute(&pool)
+    // A real record, written without a key check (as if an earlier setup had lost it).
+    store
+        .create_verification(&NewVerification {
+            user: UserId(21520579),
+            group: GroupId(-1009999),
+            challenge: "3f9a7c1e5b2d4086a1c7e9d3f5b82460",
+            created_at: 1,
+            expires_at: 2,
+            muted: false,
+            message_id: None,
+            join_message_id: None,
+        })
         .await
         .unwrap();
 
@@ -196,11 +201,8 @@ async fn a_missing_check_with_user_data_is_refused_and_nothing_is_written() {
 #[tokio::test]
 async fn empty_member_tables_do_not_block_writing_the_check() {
     let settings = new_database().await;
+    // The member tables exist after migrating, but hold nothing yet.
     let store = migrated(&settings).await;
-    sqlx::query("CREATE TABLE verify (id integer)")
-        .execute(&raw_pool(&settings).await)
-        .await
-        .unwrap();
     assert_eq!(store.initialise_keys().await.unwrap(), KeyInit::Written);
 }
 

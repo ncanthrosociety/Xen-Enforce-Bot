@@ -1,0 +1,217 @@
+//! Verification records: one per member per group while they are being challenged.
+//!
+//! The member's ID is stored encrypted, with a keyed hash for lookups. The link ID the member
+//! is given is stored only as a keyed hash, so it cannot be read back from the database.
+//! Every statement is fixed text. Keys and values are bound parameters; each statement
+//! says which parameter is which.
+
+use sqlx::FromRow;
+
+use super::{GroupId, Store, StoreError, UserId};
+
+/// A verification record, with the member's ID decrypted.
+#[derive(Debug, Clone, PartialEq, Eq, FromRow)]
+pub struct Verification {
+    pub id: i64,
+    #[sqlx(rename = "user_id")]
+    pub user: UserId,
+    pub group_id: GroupId,
+    pub created_at: i64,
+    pub expires_at: i64,
+    pub verified_at: Option<i64>,
+    pub verified: bool,
+    pub notified: bool,
+    pub trusted: bool,
+    pub muted: bool,
+    pub message_id: Option<i64>,
+    pub join_message_id: Option<i64>,
+}
+
+impl Verification {
+    /// Still unverified and past its time.
+    pub fn is_expired(&self, now: i64) -> bool {
+        !self.verified && self.expires_at < now
+    }
+}
+
+/// What is needed to start challenging a member.
+#[derive(Debug, Clone)]
+pub struct NewVerification<'a> {
+    pub user: UserId,
+    pub group: GroupId,
+    /// The link ID given to the member. Only its hash is stored.
+    pub challenge: &'a str,
+    pub created_at: i64,
+    pub expires_at: i64,
+    pub muted: bool,
+    pub message_id: Option<i64>,
+    pub join_message_id: Option<i64>,
+}
+
+// Parameter $1 is always the encryption key where a statement decrypts.
+macro_rules! columns {
+    () => {
+        "id, pgp_sym_decrypt(user_enc, $1::text)::bigint AS user_id, group_id, created_at, \
+         expires_at, verified_at, verified, notified, trusted, muted, message_id, join_message_id"
+    };
+}
+
+impl Store {
+    /// Starts a challenge. An earlier record for the same member in the same group is replaced.
+    /// Returns the new record's id.
+    pub async fn create_verification(&self, new: &NewVerification<'_>) -> Result<i64, StoreError> {
+        let mut transaction = self.pool.begin().await?;
+        // Delete: $1 user id, $2 hash key, $3 group.
+        sqlx::query(
+            "DELETE FROM verify WHERE user_hash = hmac($1::text, $2::text, 'sha256') AND group_id = $3",
+        )
+        .bind(new.user.0.to_string())
+        .bind(self.keys.hash.expose())
+        .bind(new.group)
+        .execute(&mut *transaction)
+        .await?;
+        // Insert: $1 encryption key, $2 hash key, $3 user id, $4 group, $5 link id, $6 created,
+        // $7 expires, $8 muted, $9 message id, $10 join message id.
+        let id = sqlx::query_scalar(
+            "INSERT INTO verify (user_hash, user_enc, group_id, challenge_hash, created_at, \
+                                 expires_at, muted, message_id, join_message_id) \
+             VALUES (hmac($3::text, $2::text, 'sha256'), \
+                     pgp_sym_encrypt($3::text, $1::text, 'cipher-algo=aes256, s2k-mode=1'), \
+                     $4, hmac($5::text, $2::text, 'sha256'), $6, $7, $8, $9, $10) \
+             RETURNING id",
+        )
+        .bind(self.keys.encryption.expose())
+        .bind(self.keys.hash.expose())
+        .bind(new.user.0.to_string())
+        .bind(new.group)
+        .bind(new.challenge)
+        .bind(new.created_at)
+        .bind(new.expires_at)
+        .bind(new.muted)
+        .bind(new.message_id)
+        .bind(new.join_message_id)
+        .fetch_one(&mut *transaction)
+        .await?;
+        transaction.commit().await?;
+        Ok(id)
+    }
+
+    /// The newest record for a member in a group, if any.
+    pub async fn latest_verification(
+        &self,
+        user: UserId,
+        group: GroupId,
+    ) -> Result<Option<Verification>, StoreError> {
+        // $1 encryption key, $2 hash key, $3 user id, $4 group.
+        Ok(sqlx::query_as(concat!(
+            "SELECT ",
+            columns!(),
+            " FROM verify WHERE user_hash = hmac($3::text, $2::text, 'sha256') AND group_id = $4 \
+              ORDER BY id DESC LIMIT 1"
+        ))
+        .bind(self.keys.encryption.expose())
+        .bind(self.keys.hash.expose())
+        .bind(user.0.to_string())
+        .bind(group)
+        .fetch_optional(&self.pool)
+        .await?)
+    }
+
+    /// The record a link ID belongs to, if any.
+    pub async fn verification_by_challenge(
+        &self,
+        challenge: &str,
+    ) -> Result<Option<Verification>, StoreError> {
+        // $1 encryption key, $2 hash key, $3 link id.
+        Ok(sqlx::query_as(concat!(
+            "SELECT ",
+            columns!(),
+            " FROM verify WHERE challenge_hash = hmac($3::text, $2::text, 'sha256')"
+        ))
+        .bind(self.keys.encryption.expose())
+        .bind(self.keys.hash.expose())
+        .bind(challenge)
+        .fetch_optional(&self.pool)
+        .await?)
+    }
+
+    /// Every record that still needs attention: not yet verified, or verified but not yet
+    /// announced. Expiry is decided from these with [`Verification::is_expired`].
+    pub async fn unfinished_verifications(&self) -> Result<Vec<Verification>, StoreError> {
+        // $1 encryption key.
+        Ok(sqlx::query_as(concat!(
+            "SELECT ",
+            columns!(),
+            " FROM verify WHERE NOT verified OR NOT notified ORDER BY id"
+        ))
+        .bind(self.keys.encryption.expose())
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    /// Marks the record for a link ID as verified, at `now`. A record that is already verified
+    /// is left alone, so submitting the page again does not move the verified time.
+    /// Returns whether a record changed.
+    pub async fn mark_verified(&self, challenge: &str, now: i64) -> Result<bool, StoreError> {
+        // $1 hash key, $2 now, $3 link id.
+        let done = sqlx::query(
+            "UPDATE verify SET verified = true, verified_at = $2 \
+             WHERE challenge_hash = hmac($3::text, $1::text, 'sha256') AND NOT verified",
+        )
+        .bind(self.keys.hash.expose())
+        .bind(now)
+        .bind(challenge)
+        .execute(&self.pool)
+        .await?;
+        Ok(done.rows_affected() == 1)
+    }
+
+    /// An administrator vouches for a member: verified and trusted. Returns whether a record changed.
+    pub async fn verify_member(
+        &self,
+        user: UserId,
+        group: GroupId,
+        now: i64,
+    ) -> Result<bool, StoreError> {
+        // $1 hash key, $2 now, $3 user id, $4 group.
+        let done = sqlx::query(
+            "UPDATE verify SET verified = true, trusted = true, verified_at = COALESCE(verified_at, $2) \
+             WHERE user_hash = hmac($3::text, $1::text, 'sha256') AND group_id = $4",
+        )
+        .bind(self.keys.hash.expose())
+        .bind(now)
+        .bind(user.0.to_string())
+        .bind(group)
+        .execute(&self.pool)
+        .await?;
+        Ok(done.rows_affected() > 0)
+    }
+
+    /// The member has been told they are verified.
+    pub async fn mark_notified(&self, id: i64) -> Result<bool, StoreError> {
+        let done = sqlx::query("UPDATE verify SET notified = true WHERE id = $1")
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(done.rows_affected() == 1)
+    }
+
+    /// Records whether the bot has muted the member.
+    pub async fn set_muted(&self, id: i64, muted: bool) -> Result<bool, StoreError> {
+        let done = sqlx::query("UPDATE verify SET muted = $2 WHERE id = $1")
+            .bind(id)
+            .bind(muted)
+            .execute(&self.pool)
+            .await?;
+        Ok(done.rows_affected() == 1)
+    }
+
+    /// Deletes a record, for instance when time has run out.
+    pub async fn remove_verification(&self, id: i64) -> Result<bool, StoreError> {
+        let done = sqlx::query("DELETE FROM verify WHERE id = $1")
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(done.rows_affected() == 1)
+    }
+}

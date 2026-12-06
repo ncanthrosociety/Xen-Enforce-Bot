@@ -8,7 +8,8 @@ use std::fmt;
 pub struct GroupId(pub i64);
 
 /// A Telegram user ID.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, sqlx::Type)]
+#[sqlx(transparent)]
 pub struct UserId(pub i64);
 
 impl fmt::Display for GroupId {

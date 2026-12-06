@@ -48,16 +48,16 @@ fn flag_value(settings: &GroupSettings, flag: Flag) -> bool {
 async fn migrating_twice_changes_nothing() {
     let settings = new_database().await;
     let store = Store::connect(&settings).await.unwrap();
-    assert_eq!(store.migrate().await.unwrap(), 2);
+    assert_eq!(store.migrate().await.unwrap(), 3);
 
     let pool = raw_pool(&settings).await;
     let record =
         "SELECT version, checksum, installed_on::text FROM _sqlx_migrations ORDER BY version";
     let first: Vec<(i64, Vec<u8>, String)> = sqlx::query_as(record).fetch_all(&pool).await.unwrap();
-    assert_eq!(store.migrate().await.unwrap(), 2);
+    assert_eq!(store.migrate().await.unwrap(), 3);
     let second: Vec<(i64, Vec<u8>, String)> =
         sqlx::query_as(record).fetch_all(&pool).await.unwrap();
-    assert_eq!(first.len(), 2);
+    assert_eq!(first.len(), 3);
     assert_eq!(first, second, "a second run changed the migration record");
 }
 
