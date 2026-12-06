@@ -50,6 +50,12 @@ namespace XenfbotDN {
             return name;
         }
 
+        // For text, such as a member's name, that goes into an HTML message but is not markup.
+        public static string escapeHtml(string text) {
+            return text.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;")
+                .Replace("\"", "&quot;").Replace("'", "&#39;");
+        }
+
         public static string quickFormat(ref string text, string what, string with) {
             return text.Replace(what, with);
         }

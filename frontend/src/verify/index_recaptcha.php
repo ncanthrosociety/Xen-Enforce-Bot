@@ -1,54 +1,15 @@
 <?php
 	define('USE_DATABASE',1);
 	include 'databank.php';
+	include 'common.php';
+
+	if (!recaptcha_configured()) {
+		go_to('index.php', request_text($_GET, 'actid'), '');
+	}
 
 	$sitekey = getenv("XEN_RECAPTCHA_SITEKEY");
-
-		if (isset($_GET['success'])) {
-			$success = $_GET['success'];
-		} else {
-			$success = 4;
-		}
-
-		if (isset($_GET['reason'])) {
-			$reason = $_GET['reason'];
-		} else {
-			$reason= "Unknown error.";
-		}
-		if (isset($_GET['actid'])) {
-			$actid =  mysqli_real_escape_string($DB_OBJ, $_GET['actid']);
-		} else {
-			$actid = "!!NONE3!!";
-		}
-			if ($success!=1) {
-				$rpquery = "SELECT challenge,verified FROM `verify` WHERE challenge='$actid'";
-
-				try {
-					$res = $DB_OBJ->query($rpquery);
-				} catch (mysqli_sql_exception $e) {
-					echo($e->getMessage());
-die();
-				}
-
-				$data = mysqli_fetch_assoc($res);
-
-				if (!isset($data['challenge']	)  && $actid!="!!NONE3!!") {
-
-						$success=5;
-						$reason="The provided activation key is not valid.";
-
-
-				} else {
-					if ( $data['verified']  > 0 ) {
-						$success = 6;
-						$reason="This key has already been activated.";
-					}
-				}
-			}
-
-
-
-
+	$actid = request_text($_GET, 'actid');
+	$state = page_state($DB_OBJ, $actid, request_text($_GET, 'status'));
 ?>
 <html>
 	<head>
@@ -90,30 +51,12 @@ die();
 					<p class="w3-center">Xenforce protects your telegram groups against bots and other kinds of trouble.</p>
 					<hr class="w3-border-grey" style="margin:auto;width:40%">
 					<?php
-
-						if ($actid == "!!NONE3!!") {
-
-								echo('<p class="w3-center w3-red">No activation ID specified.</p>');
-								die();
-						}
-						if ($success==1) {
-
-							echo('<p class="w3-center w3-green">' . $reason . '</br>You may now close this window.</br></p>');
+						if ($state['final']) {
+							$colour = $state['ok'] ? 'w3-green' : 'w3-red';
+							echo('<p class="w3-center ' . $colour . '">' . h($state['message']) . '<br>');
+							echo($state['ok'] ? 'You may now close this window.</p>' : '</p>');
 							die();
 						}
-
-						if ($success==5) {
-
-							echo('<p class="w3-center w3-red">' . $reason . '</br></p>');
-							die();
-						}
-
-						if ($success==6) {
-
-							echo('<p class="w3-center w3-green">' . $reason . '</br>You may now close this window.</br></p>');
-							die();
-						}
-
 					?>
 
 
@@ -122,16 +65,15 @@ die();
 
 
 					<p class="w3-large w3-center">Please verify that you're human.</p>
-					<div class="g-recaptcha" data-sitekey="<?php echo $sitekey?>"></div>
+					<?php captcha_button_script(); ?>
+					<div class="g-recaptcha" data-sitekey="<?php echo h($sitekey)?>" data-callback="captchaPassed" data-expired-callback="captchaCleared" data-error-callback="captchaCleared"></div>
 
-					  <input type="submit" class="w3-button w3-large w3-white" value="Verify me!">
+					  <input type="submit" id="verify-button" class="w3-button w3-large w3-white" value="Verify me!" disabled>
+					<input type="hidden" id="actid" name="actid" value="<?php echo h($actid)?>">
 					<?php
-						echo(' <input type="hidden" id="actid" name="actid" value="' . $actid . '"> ');
-						if ($success==0) {
-
-							echo('<p class="w3-center w3-red">An error occured during validation: <br>' . $reason . '</br>Try again.</br></p>');
+						if ($state['message'] !== null) {
+							echo('<p class="w3-center w3-red">An error occurred during validation:<br>' . h($state['message']) . '<br>Try again.</p>');
 						}
-
 					?>
 				</form>
 			  </div>

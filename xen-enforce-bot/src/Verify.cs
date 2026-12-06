@@ -1,6 +1,6 @@
 ﻿using System;
 using System.Data;
-using System.Net;
+using System.Security.Cryptography;
 
 namespace XenfbotDN {
     public class VerifyData {
@@ -174,19 +174,20 @@ namespace XenfbotDN {
                 apiEndpoint =
                     Config.getValue(
                         "APIEndpoint"); //-- NOTE: Capital config, gets the member from the C# state for config.
-            var challengeData = Helpers.Base64Encode(user.id + chat.id.ToString());
+            var challengeData = newChallenge();
             var actURL = Helpers.quickFormat(ref apiEndpoint, "%s", challengeData);
             var UserName = Helpers.getMentionName(user);
             TGMessage actMessage = null;
             if (CustomText != null && CustomText.Length > minimumWelcomeLength) {
-                actMessage = sendFormatted(chat, fillWelcome(CustomText, UserName, actURL, delayDelay));
+                actMessage = sendFormatted(chat, UserName,
+                    name => fillWelcome(CustomText, name, actURL, delayDelay));
             }
 
             // Fall back to the built-in welcome so the member still receives a link.
             if (actMessage == null) {
-                var defaultText = Localization.getStringLocalized(GCO.getString("language"),
-                    "captcha/userWelcome", UserName, delayDelay, actURL);
-                actMessage = sendFormatted(chat, defaultText);
+                actMessage = sendFormatted(chat, UserName,
+                    name => Localization.getStringLocalized(GCO.getString("language"),
+                        "captcha/userWelcome", name, delayDelay, actURL));
             }
 
             // Without a delivered link the member cannot verify, so they must not be put on a timer.
@@ -200,9 +201,20 @@ namespace XenfbotDN {
             addInstance(user, chat, actMessage, GCO, challengeData, delayDelay, msg);
         }
 
+        // The activation ID in the verification link: unguessable, and safe in a URL as it is.
+        private static string newChallenge() {
+            var bytes = new byte[16];
+            using (var random = RandomNumberGenerator.Create()) {
+                random.GetBytes(bytes);
+            }
+
+            return BitConverter.ToString(bytes).Replace("-", "").ToLowerInvariant();
+        }
+
         private static string fillWelcome(string template, string name, string url, int minutes) {
-            return template.Replace("%NAME", name).Replace("%ACTURL", url)
-                .Replace("%DURATION", minutes.ToString());
+            // %NAME goes last, so a name containing another placeholder is left as it is.
+            return template.Replace("%ACTURL", url).Replace("%DURATION", minutes.ToString())
+                .Replace("%NAME", name);
         }
 
         // Saves the text after the command as the welcome message, once Telegram has accepted a
@@ -217,7 +229,7 @@ namespace XenfbotDN {
                 return "config/messageTooShort";
             }
 
-            var name = command.from.is_bot ? "NewMember" : WebUtility.HtmlEncode(Helpers.getMentionName(command.from));
+            var name = command.from.is_bot ? "NewMember" : Helpers.escapeHtml(Helpers.getMentionName(command.from));
             var url = Config.getValue("APIEndpoint").Replace("%s", "preview");
             var preview = fillWelcome(text, name, url, GCO.getInt("verifydelay"));
             if (Telegram.sendMessage(command.chat, preview, "HTML") == null) {
@@ -227,9 +239,11 @@ namespace XenfbotDN {
             return GCO.modify("verifyask", text) ? "config/messageSet" : "config/somethingWrong";
         }
 
-        // Tries HTML first, then the same text without formatting.
-        private static TGMessage sendFormatted(TGChat chat, string text) {
-            return Telegram.sendMessage(chat, text, "HTML") ?? Telegram.sendMessage(chat, text);
+        // Tries HTML first, then the same text without formatting. The text is built from the
+        // name each time, because only the HTML version needs it escaped.
+        private static TGMessage sendFormatted(TGChat chat, string name, Func<string, string> text) {
+            return Telegram.sendMessage(chat, text(Helpers.escapeHtml(name)), "HTML") ??
+                   Telegram.sendMessage(chat, text(name));
         }
 
         public static void doNotify(long user, long mid, long groupID, GroupConfigurationObject GCO, long jmid) {
@@ -251,7 +265,7 @@ namespace XenfbotDN {
 
 
             if (GCO.getBool("verifyannounce")) {
-                var name = Helpers.getMentionName(thm);
+                var name = Helpers.escapeHtml(Helpers.getMentionName(thm)); // this one is sent as HTML
                 var sendMsg =
                     Localization.getStringLocalized(GCO.getString("language"), "verify/userVerified", name);
                 var vermsg = GCO.getString("verifymessage");
