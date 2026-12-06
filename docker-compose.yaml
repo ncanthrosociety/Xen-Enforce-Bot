@@ -37,7 +37,8 @@ services:
       - XEN_HCAPTCHA_SITEKEY=$XEN_HCAPTCHA_SITEKEY
       - XEN_HCAPTCHA_SECRET=$XEN_HCAPTCHA_SECRET
     depends_on:
-      - database
+      database:
+        condition: service_healthy
     volumes:
       - ./frontend/src:/var/www/html/
       - ./certs:/etc/ssl/mysql
@@ -49,6 +50,14 @@ services:
     image: percona/percona-xtradb-cluster:5.7
     restart: unless-stopped
     env_file: .env
+    healthcheck:
+      # Query over TCP as the application user: the temporary server used during first-time
+      # setup does not listen on TCP, so this only passes once the database is really ready.
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql -h127.0.0.1 -u\"$$MYSQL_USER\" \"$$MYSQL_DATABASE\" -e 'SELECT 1 FROM configs LIMIT 1'"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
     networks:
       - xenbot
     volumes:
@@ -75,7 +84,8 @@ services:
       - MySQLDatabase=$MySQLDatabase
       - APIEndpoint=$APIEndpoint
     depends_on:
-      - database
+      database:
+        condition: service_healthy
     networks:
       - xenbot
     build:

@@ -105,7 +105,7 @@ before starting this one.
 > For example, `MYSQL_USER_PASSWORD` is the variable for the PHP web UI, `MySQLPassword` is the variable for the Telegram bot, and `MYSQL_PASSWORD` is the variable for the actual database container.
 > All values need to be the same, else the services will fail to authenticate to each other.
 2. Set the `DOMAIN` variable to the public hostname this bot's verify page 
-   will be served at. Set `APIEndpoint` to `https://${DOMAIN}/verify?actid=%s`
+   will be served at. Set `APIEndpoint` to `https://${DOMAIN}/?actid=%s`
    (replacing `${DOMAIN}` with the value of the `DOMAIN` variable).
 3. Bring the stack up: `docker compose up -d --build`.
 4. Check the bot logs using `docker compose logs xen-enforce-bot`.
