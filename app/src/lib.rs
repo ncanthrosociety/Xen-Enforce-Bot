@@ -1,0 +1,4 @@
+//! The verification bot and its web pages: library behind the `xeb` program.
+
+pub mod config;
+pub mod crypto;
