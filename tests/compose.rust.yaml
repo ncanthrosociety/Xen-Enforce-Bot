@@ -1,0 +1,45 @@
+# The PostgreSQL used by ./tests/rust.sh. Run it through that script, which sets the
+# throwaway test values below. Nothing here is a real credential.
+name: xeb-rust-test
+
+services:
+  database:
+    image: postgres:18.7-alpine
+    # Logging that could expose user data or keys is off. The program's own account cannot
+    # change these (they need superuser rights), which a test checks.
+    command:
+      - postgres
+      - -c
+      - log_statement=none
+      - -c
+      - log_min_duration_statement=-1
+      - -c
+      - log_parameter_max_length=0
+      - -c
+      - log_parameter_max_length_on_error=${XEB_TEST_LOG_PARAMS:-0}
+      - -c
+      - log_error_verbosity=${XEB_TEST_VERBOSITY:-terse}
+    environment:
+      POSTGRES_USER: ${XEB_TEST_ADMIN_USER:?run through tests/rust.sh}
+      POSTGRES_PASSWORD: ${XEB_TEST_ADMIN_PASSWORD:?run through tests/rust.sh}
+      POSTGRES_DB: xeb
+      XEB_DB_USER: ${XEB_TEST_APP_USER:?run through tests/rust.sh}
+      XEB_DB_PASSWORD: ${XEB_TEST_APP_PASSWORD:?run through tests/rust.sh}
+    volumes:
+      - ../app/db-init:/docker-entrypoint-initdb.d:ro
+      # A real volume, not memory, so data survives the database being stopped and started.
+      - database-data:/var/lib/postgresql
+    # No `ports:` on purpose: the database is reachable only on this private network.
+    healthcheck:
+      # Over TCP, so the first-time setup server (which does not listen on TCP) does not count.
+      test: ["CMD-SHELL", "pg_isready -q -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 1s
+      timeout: 3s
+      retries: 90
+
+networks:
+  default:
+    name: xeb-rust-test
+
+volumes:
+  database-data:
