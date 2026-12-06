@@ -374,45 +374,17 @@ async fn a_raw_dump_of_every_table_shows_no_user_id_and_no_link_id() {
     store.add_failure(ALICE, GROUP).await.unwrap();
     store.add_failure(BOB, GROUP).await.unwrap();
 
-    let pool = raw_pool(&settings).await;
-    let mut dump = String::new();
-    for table in [
-        "verify",
-        "verify_attempts",
-        "removals",
-        "blacklist",
-        "cleanup",
-        "key_check",
-    ] {
-        // Table names come from this list, not from input.
-        let rows: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-            "SELECT row_to_json(t)::text FROM {table} t"
-        )))
-        .fetch_all(&pool)
-        .await
-        .unwrap();
-        dump.push_str(&rows.join("\n"));
-    }
-    assert!(
-        dump.contains("\"group_id\""),
-        "the dump is empty, so this proves nothing"
+    let dump = common::dump_of_all_tables(&raw_pool(&settings).await).await;
+    common::assert_none_in(
+        &dump,
+        &[
+            ALICE.0.to_string(),
+            BOB.0.to_string(),
+            CHALLENGE.to_string(),
+            ENCRYPTION_KEY.to_string(),
+            HASH_KEY.to_string(),
+        ],
     );
-    let clear_values = [
-        ALICE.0.to_string(),
-        BOB.0.to_string(),
-        CHALLENGE.to_string(),
-        ENCRYPTION_KEY.to_string(),
-        HASH_KEY.to_string(),
-    ];
-    for clear in &clear_values {
-        // A byte column is shown in hex, so a value stored in clear bytes would look like this.
-        let as_hex: String = clear.bytes().map(|b| format!("{b:02x}")).collect();
-        assert!(!dump.contains(clear), "{clear} appears in the raw tables");
-        assert!(
-            !dump.contains(&as_hex),
-            "{clear} appears in the raw tables as bytes"
-        );
-    }
 }
 
 #[tokio::test]

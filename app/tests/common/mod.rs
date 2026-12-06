@@ -98,3 +98,44 @@ pub async fn raw_pool(settings: &Settings) -> PgPool {
         .await
         .expect("raw pool")
 }
+
+/// Every row of every table that could hold user data, as text, for checking that nothing
+/// readable is stored.
+pub async fn dump_of_all_tables(pool: &PgPool) -> String {
+    let mut dump = String::new();
+    for table in [
+        "verify",
+        "verify_attempts",
+        "removals",
+        "blacklist",
+        "cleanup",
+        "key_check",
+    ] {
+        // Table names come from this list, not from input.
+        let rows: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT row_to_json(t)::text FROM {table} t"
+        )))
+        .fetch_all(pool)
+        .await
+        .expect("dump a table");
+        dump.push_str(&rows.join("\n"));
+    }
+    dump
+}
+
+/// Fails if any of the values appears in the dump, as text or as the bytes a `bytea` column
+/// would show if the value were stored in clear.
+pub fn assert_none_in(dump: &str, values: &[String]) {
+    assert!(
+        dump.contains("\"group_id\""),
+        "the dump is empty, so this proves nothing"
+    );
+    for clear in values {
+        let as_hex: String = clear.bytes().map(|b| format!("{b:02x}")).collect();
+        assert!(!dump.contains(clear), "{clear} appears in the raw tables");
+        assert!(
+            !dump.contains(&as_hex),
+            "{clear} appears in the raw tables as bytes"
+        );
+    }
+}

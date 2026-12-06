@@ -1,9 +1,12 @@
 //! All database access. SQL lives only in this module.
 
 mod attempts;
+mod blacklist;
+mod cleanup;
 mod configs;
 mod ids;
 mod keys;
+mod removals;
 mod verify;
 
 use std::time::Duration;
@@ -15,9 +18,12 @@ use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use crate::config::Settings;
 use crate::crypto::Keys;
 
+pub use blacklist::BlacklistEntry;
+pub use cleanup::CleanupEntry;
 pub use configs::{Flag, GroupSettings, NumberSetting, TextSetting};
 pub use ids::{GroupId, UserId};
 pub use keys::{KeyCheck, KeyInit};
+pub use removals::Removal;
 pub use verify::{NewVerification, Verification};
 
 static MIGRATIONS: Migrator = sqlx::migrate!("./migrations");
