@@ -4,7 +4,7 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 use xeb::config::Settings;
-use xeb::store::Store;
+use xeb::store::{KeyInit, Store};
 
 #[derive(Parser)]
 #[command(name = "xeb", version, about)]
@@ -54,7 +54,11 @@ async fn migrate() -> Result<(), String> {
     let settings = Settings::from_env().map_err(|e| e.to_string())?;
     let store = Store::connect(&settings).await.map_err(|e| e.to_string())?;
     let count = store.migrate().await.map_err(|e| e.to_string())?;
-    println!("schema is up to date ({count} migrations)");
+    let keys = match store.initialise_keys().await.map_err(|e| e.to_string())? {
+        KeyInit::Written => "key check written",
+        KeyInit::AlreadyCorrect => "key check matches",
+    };
+    println!("schema is up to date ({count} migrations); {keys}");
     Ok(())
 }
 

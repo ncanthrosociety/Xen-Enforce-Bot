@@ -2,6 +2,7 @@
 
 mod configs;
 mod ids;
+mod keys;
 
 use std::time::Duration;
 
@@ -10,9 +11,11 @@ use sqlx::migrate::Migrator;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 
 use crate::config::Settings;
+use crate::crypto::Keys;
 
 pub use configs::{Flag, GroupSettings, NumberSetting, TextSetting};
 pub use ids::{GroupId, UserId};
+pub use keys::{KeyCheck, KeyInit};
 
 static MIGRATIONS: Migrator = sqlx::migrate!("./migrations");
 
@@ -23,12 +26,22 @@ pub enum StoreError {
     Database(#[from] sqlx::Error),
     #[error("migration failed: {0}")]
     Migration(#[from] sqlx::migrate::MigrateError),
+    #[error("the keys do not match the ones this database was set up with; nothing was changed")]
+    KeyMismatch,
+    #[error("the database has no key check yet; run `xeb migrate` first")]
+    KeyCheckMissing,
+    #[error(
+        "the database holds user data but no key check, so there is no way to tell which keys \
+         wrote it; nothing was changed"
+    )]
+    UserDataWithoutKeyCheck,
 }
 
 /// A connection pool and the operations on it.
 #[derive(Debug, Clone)]
 pub struct Store {
     pool: PgPool,
+    keys: Keys,
 }
 
 impl Store {
@@ -47,7 +60,11 @@ impl Store {
             .acquire_timeout(Duration::from_secs(5))
             .connect_with(options)
             .await?;
-        Ok(Self { pool })
+        let keys = Keys {
+            encryption: settings.encryption_key.clone(),
+            hash: settings.hash_key.clone(),
+        };
+        Ok(Self { pool, keys })
     }
 
     /// Applies any migrations not yet applied, and returns how many exist.

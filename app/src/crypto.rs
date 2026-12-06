@@ -53,3 +53,10 @@ impl fmt::Debug for Key {
         f.write_str("[redacted]")
     }
 }
+
+/// The two secrets that protect user data: one encrypts, the other makes lookup hashes.
+#[derive(Debug, Clone)]
+pub struct Keys {
+    pub encryption: Key,
+    pub hash: Key,
+}
