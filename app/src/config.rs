@@ -2,10 +2,12 @@
 //! never its value.
 
 use std::fmt;
+use std::net::SocketAddr;
 
 use crate::crypto::{Key, MIN_KEY_BYTES, Secret};
 
 const DEFAULT_PORT: u16 = 5432;
+const DEFAULT_LISTEN: &str = "0.0.0.0:8080";
 
 /// Everything the program needs from its environment.
 ///
@@ -35,6 +37,8 @@ pub enum Problem {
     Missing(&'static str),
     #[error("{0} must be a port number from 1 to 65535")]
     BadPort(&'static str),
+    #[error("{0} must be an address and port such as 0.0.0.0:8080")]
+    BadAddress(&'static str),
     #[error("{0} must be at least {MIN_KEY_BYTES} bytes")]
     KeyTooShort(&'static str),
 }
@@ -112,6 +116,72 @@ impl Settings {
                     hash_key: h,
                 })
             }
+            _ => Err(ConfigError(problems)),
+        }
+    }
+}
+
+/// A CAPTCHA service's keys: the site key is public, the secret is not.
+#[derive(Debug, Clone)]
+pub struct Captcha {
+    pub sitekey: String,
+    pub secret: Secret,
+}
+
+/// What `xeb serve` needs besides the database settings.
+#[derive(Debug, Clone)]
+pub struct WebSettings {
+    pub listen: SocketAddr,
+    pub hcaptcha: Captcha,
+    /// Offered only when both of its keys are set.
+    pub recaptcha: Option<Captcha>,
+}
+
+impl WebSettings {
+    pub fn from_env() -> Result<Self, ConfigError> {
+        Self::from_lookup(|name| std::env::var(name).ok())
+    }
+
+    pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
+        let mut problems = Vec::new();
+        let get = |name: &str| lookup(name).filter(|v| !v.is_empty());
+        let mut required = |name: &'static str| {
+            let value = get(name);
+            if value.is_none() {
+                problems.push(Problem::Missing(name));
+            }
+            value
+        };
+        let sitekey = required("XEN_HCAPTCHA_SITEKEY");
+        let secret = required("XEN_HCAPTCHA_SECRET");
+
+        let listen = match get("XEB_LISTEN") {
+            None => DEFAULT_LISTEN.parse().ok(),
+            Some(value) => match value.parse::<SocketAddr>() {
+                Ok(address) => Some(address),
+                Err(_) => {
+                    problems.push(Problem::BadAddress("XEB_LISTEN"));
+                    None
+                }
+            },
+        };
+        let recaptcha = match (get("XEN_RECAPTCHA_SITEKEY"), get("XEN_RECAPTCHA_SECRET")) {
+            (Some(sitekey), Some(secret)) => Some(Captcha {
+                sitekey,
+                secret: Secret::new(secret),
+            }),
+            _ => None,
+        };
+
+        match (listen, sitekey, secret) {
+            (Some(listen), Some(sitekey), Some(secret)) => Ok(WebSettings {
+                listen,
+                hcaptcha: Captcha {
+                    sitekey,
+                    secret: Secret::new(secret),
+                },
+                recaptcha,
+            }),
             _ => Err(ConfigError(problems)),
         }
     }

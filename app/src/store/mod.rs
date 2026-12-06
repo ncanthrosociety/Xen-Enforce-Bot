@@ -76,6 +76,12 @@ impl Store {
         Ok(Self { pool, keys })
     }
 
+    /// Whether the database answers. An error means it does not.
+    pub async fn ping(&self) -> Result<(), StoreError> {
+        sqlx::query("SELECT 1").execute(&self.pool).await?;
+        Ok(())
+    }
+
     /// Applies any migrations not yet applied, and returns how many exist.
     pub async fn migrate(&self) -> Result<usize, StoreError> {
         MIGRATIONS.run(&self.pool).await?;

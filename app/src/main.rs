@@ -3,8 +3,9 @@
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use xeb::config::Settings;
+use xeb::config::{Settings, WebSettings};
 use xeb::store::{KeyInit, Store};
+use xeb::web::{AppState, serve};
 
 #[derive(Parser)]
 #[command(name = "xeb", version, about)]
@@ -23,24 +24,13 @@ enum Command {
     Check,
 }
 
-impl Command {
-    fn name(&self) -> &'static str {
-        match self {
-            Command::Serve => "serve",
-            Command::Migrate => "migrate",
-            Command::Check => "check",
-        }
-    }
-}
-
 #[tokio::main]
 async fn main() -> ExitCode {
     let cli = Cli::parse();
     let outcome = match cli.command {
         Command::Migrate => migrate().await,
         Command::Check => check().await,
-        // The rest are filled in by later tasks.
-        other => Err(format!("{} is not implemented yet", other.name())),
+        Command::Serve => serve_web().await,
     };
     match outcome {
         Ok(()) => ExitCode::SUCCESS,
@@ -61,6 +51,37 @@ async fn migrate() -> Result<(), String> {
     };
     println!("schema is up to date ({count} migrations); {keys}");
     Ok(())
+}
+
+async fn serve_web() -> Result<(), String> {
+    tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .init();
+    let settings = Settings::from_env().map_err(|e| e.to_string())?;
+    let web = WebSettings::from_env().map_err(|e| e.to_string())?;
+    let store = Store::connect(&settings).await.map_err(|e| e.to_string())?;
+    store.require_keys().await.map_err(|e| e.to_string())?;
+    let listener = tokio::net::TcpListener::bind(web.listen)
+        .await
+        .map_err(|e| format!("cannot listen on {}: {e}", web.listen))?;
+    tracing::info!(address = %web.listen, "listening");
+    serve(listener, AppState::new(store, web), shutdown_signal())
+        .await
+        .map_err(|e| format!("web server failed: {e}"))
+}
+
+/// Completes on Ctrl-C or SIGTERM (what `docker stop` sends).
+async fn shutdown_signal() {
+    use tokio::signal::unix::{SignalKind, signal};
+    let Ok(mut terminate) = signal(SignalKind::terminate()) else {
+        let _ = tokio::signal::ctrl_c().await;
+        return;
+    };
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => {}
+        _ = terminate.recv() => {}
+    }
+    tracing::info!("stopping");
 }
 
 /// Reports each part on its own line. Later parts are skipped once one fails, since they

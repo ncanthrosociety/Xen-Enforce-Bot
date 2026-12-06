@@ -19,6 +19,23 @@ fn env(name: &str) -> String {
         .unwrap_or_else(|_| panic!("{name} is not set; run the tests with ./tests/rust.sh"))
 }
 
+/// A connection as the database administrator, for creating and dropping databases.
+pub async fn admin_connection() -> sqlx::PgConnection {
+    let admin = PgConnectOptions::new()
+        .host(&env("TEST_DB_HOST"))
+        .port(
+            env("TEST_DB_PORT")
+                .parse()
+                .expect("TEST_DB_PORT is a number"),
+        )
+        .database("postgres")
+        .username(&env("TEST_ADMIN_USER"))
+        .password(&env("TEST_ADMIN_PASSWORD"));
+    sqlx::ConnectOptions::connect(&admin)
+        .await
+        .expect("admin connection")
+}
+
 /// Creates a new empty database and returns settings that point at it.
 pub async fn new_database() -> Settings {
     let name = format!(
@@ -138,4 +155,22 @@ pub fn assert_none_in(dump: &str, values: &[String]) {
             "{clear} appears in the raw tables as bytes"
         );
     }
+}
+
+/// One plain HTTP/1.1 GET to a running server: (status, body).
+pub async fn get(addr: std::net::SocketAddr, path: &str) -> (u16, String) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut stream = tokio::net::TcpStream::connect(addr).await.expect("connect");
+    let request = format!("GET {path} HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n");
+    stream.write_all(request.as_bytes()).await.expect("send");
+    let mut raw = Vec::new();
+    stream.read_to_end(&mut raw).await.expect("read");
+    let text = String::from_utf8_lossy(&raw).to_string();
+    let status = text
+        .split_whitespace()
+        .nth(1)
+        .and_then(|s| s.parse().ok())
+        .expect("a status line");
+    let body = text.split("\r\n\r\n").nth(1).unwrap_or("").to_string();
+    (status, body)
 }
