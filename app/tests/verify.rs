@@ -429,3 +429,45 @@ async fn ten_thousand_pending_records_can_be_read_quickly() {
     );
     assert_eq!(found.user, UserId(7777));
 }
+
+#[tokio::test]
+async fn the_verified_state_of_a_link_can_be_read_without_the_member() {
+    let store = store().await;
+    assert_eq!(store.challenge_verified(CHALLENGE).await.unwrap(), None);
+    store
+        .create_verification(&new(ALICE, GROUP, CHALLENGE))
+        .await
+        .unwrap();
+    assert_eq!(
+        store.challenge_verified(CHALLENGE).await.unwrap(),
+        Some(false)
+    );
+    assert_eq!(
+        store.challenge_verified("another-link").await.unwrap(),
+        None
+    );
+    store.mark_verified(CHALLENGE, NOW).await.unwrap();
+    assert_eq!(
+        store.challenge_verified(CHALLENGE).await.unwrap(),
+        Some(true)
+    );
+}
+
+#[tokio::test]
+async fn a_link_with_a_nul_byte_is_not_found_rather_than_an_error() {
+    let store = store().await;
+    store
+        .create_verification(&new(ALICE, GROUP, CHALLENGE))
+        .await
+        .unwrap();
+    let nul = "abc\0def";
+    assert_eq!(store.challenge_verified(nul).await.unwrap(), None);
+    assert!(
+        store
+            .verification_by_challenge(nul)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(!store.mark_verified(nul, NOW).await.unwrap());
+}

@@ -48,6 +48,12 @@ pub struct NewVerification<'a> {
     pub join_message_id: Option<i64>,
 }
 
+/// Text with a NUL byte can never be a stored link ID, and PostgreSQL refuses it outright,
+/// so a visitor could otherwise turn a lookup into an error. It is simply not found.
+fn could_exist(link: &str) -> bool {
+    !link.contains('\0')
+}
+
 // Parameter $1 is always the encryption key where a statement decrypts.
 macro_rules! columns {
     () => {
@@ -122,6 +128,9 @@ impl Store {
         &self,
         challenge: &str,
     ) -> Result<Option<Verification>, StoreError> {
+        if !could_exist(challenge) {
+            return Ok(None);
+        }
         // $1 encryption key, $2 hash key, $3 link id.
         Ok(sqlx::query_as(concat!(
             "SELECT ",
@@ -129,6 +138,22 @@ impl Store {
             " FROM verify WHERE challenge_hash = hmac($3::text, $2::text, 'sha256')"
         ))
         .bind(self.keys.encryption.expose())
+        .bind(self.keys.hash.expose())
+        .bind(challenge)
+        .fetch_optional(&self.pool)
+        .await?)
+    }
+
+    /// Whether the record a link ID belongs to is verified; `None` if there is no such record.
+    /// Reads nothing about the member, for the public pages.
+    pub async fn challenge_verified(&self, challenge: &str) -> Result<Option<bool>, StoreError> {
+        if !could_exist(challenge) {
+            return Ok(None);
+        }
+        // $1 hash key, $2 link id.
+        Ok(sqlx::query_scalar(
+            "SELECT verified FROM verify WHERE challenge_hash = hmac($2::text, $1::text, 'sha256')",
+        )
         .bind(self.keys.hash.expose())
         .bind(challenge)
         .fetch_optional(&self.pool)
@@ -153,6 +178,9 @@ impl Store {
     /// is left alone, so submitting the page again does not move the verified time.
     /// Returns whether a record changed.
     pub async fn mark_verified(&self, challenge: &str, now: i64) -> Result<bool, StoreError> {
+        if !could_exist(challenge) {
+            return Ok(false);
+        }
         // $1 hash key, $2 now, $3 link id.
         let done = sqlx::query(
             "UPDATE verify SET verified = true, verified_at = $2 \

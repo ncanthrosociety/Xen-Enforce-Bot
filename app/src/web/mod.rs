@@ -1,5 +1,7 @@
 //! The web server: the verification pages and `/healthz`.
 
+mod pages;
+
 use std::future::Future;
 use std::sync::Arc;
 
@@ -31,6 +33,12 @@ impl AppState {
 pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
+        .route("/", get(pages::hcaptcha_page))
+        .route("/verify/index.php", get(pages::hcaptcha_page))
+        .route("/verify/index_recaptcha.php", get(pages::recaptcha_page))
+        .route("/verify/xga.breathe.css", get(pages::stylesheet_breathe))
+        .route("/verify/xga.nav.css", get(pages::stylesheet_nav))
+        .route("/verify/xayrga.png", get(pages::logo))
         .with_state(state)
 }
 

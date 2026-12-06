@@ -10,6 +10,8 @@ RUN mkdir src && echo 'fn main() {}' > src/main.rs \
 
 COPY src ./src
 COPY migrations ./migrations
+COPY templates ./templates
+COPY assets ./assets
 # The copied files keep their old timestamps; touching makes cargo rebuild the real program.
 RUN touch src/main.rs && cargo build --release --locked
 
