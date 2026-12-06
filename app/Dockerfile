@@ -1,0 +1,21 @@
+# Builds the program in one stage and ships only the binary.
+FROM rust:1.100.1-slim AS build
+WORKDIR /app
+
+# Dependencies first, so editing the source does not rebuild them.
+COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
+RUN mkdir src && echo 'fn main() {}' > src/main.rs \
+    && cargo build --release --locked \
+    && rm -rf src
+
+COPY src ./src
+COPY migrations ./migrations
+# The copied files keep their old timestamps; touching makes cargo rebuild the real program.
+RUN touch src/main.rs && cargo build --release --locked
+
+FROM debian:trixie-slim
+RUN useradd --system --no-create-home xeb
+COPY --from=build /app/target/release/xeb /usr/local/bin/xeb
+USER xeb
+ENTRYPOINT ["xeb"]
+CMD ["serve"]
