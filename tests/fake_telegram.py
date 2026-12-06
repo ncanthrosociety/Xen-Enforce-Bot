@@ -1,4 +1,4 @@
-"""Minimal stand-in for the Telegram Bot API, controlled by the test runner."""
+"""Minimal stand-in for the Telegram Bot API and CAPTCHA services, controlled by the test runner."""
 import json
 import re
 import threading
@@ -12,7 +12,7 @@ state = {}
 
 def reset(options=None):
     state.clear()
-    state.update(updates=[], calls=[], next_update=1, next_message=1000, polls=0,
+    state.update(updates=[], calls=[], captcha=[], next_update=1, next_message=1000, polls=0,
                  options=options or {})
 
 
@@ -65,7 +65,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         with lock:
-            self.reply(200, {"calls": state["calls"], "polls": state["polls"],
+            self.reply(200, {"calls": state["calls"], "polls": state["polls"], "captcha": state["captcha"],
                              "pending": len(state["updates"])})
 
     def do_POST(self):
@@ -80,6 +80,16 @@ class Handler(BaseHTTPRequestHandler):
                 state["next_update"] += 1
                 state["updates"].append(update)
             return self.reply(200, update)
+
+        if self.path.startswith("/captcha/"):
+            fields = urllib.parse.parse_qs(raw, keep_blank_values=True)
+            with lock:
+                state["captcha"].append(fields)
+            # Like PHP, the last of any repeated field wins.
+            token = fields.get("response", [""])[-1]
+            if token == "service-broken":
+                return self.reply(500, "not a verdict")
+            return self.reply(200, {"success": token == "good-token"})
 
         method = self.path.rsplit("/", 1)[-1]
         params = dict(urllib.parse.parse_qsl(raw, keep_blank_values=True))

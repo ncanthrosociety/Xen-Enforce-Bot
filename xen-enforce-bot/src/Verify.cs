@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Data;
 using System.Net;
+using System.Security.Cryptography;
 
 namespace XenfbotDN {
     public class VerifyData {
@@ -174,7 +175,7 @@ namespace XenfbotDN {
                 apiEndpoint =
                     Config.getValue(
                         "APIEndpoint"); //-- NOTE: Capital config, gets the member from the C# state for config.
-            var challengeData = Helpers.Base64Encode(user.id + chat.id.ToString());
+            var challengeData = newChallenge();
             var actURL = Helpers.quickFormat(ref apiEndpoint, "%s", challengeData);
             var UserName = Helpers.getMentionName(user);
             TGMessage actMessage = null;
@@ -198,6 +199,16 @@ namespace XenfbotDN {
             //(user, chat, actMessage, config, challengeData, delay, message)
 
             addInstance(user, chat, actMessage, GCO, challengeData, delayDelay, msg);
+        }
+
+        // The activation ID in the verification link: unguessable, and safe in a URL as it is.
+        private static string newChallenge() {
+            var bytes = new byte[16];
+            using (var random = RandomNumberGenerator.Create()) {
+                random.GetBytes(bytes);
+            }
+
+            return BitConverter.ToString(bytes).Replace("-", "").ToLowerInvariant();
         }
 
         private static string fillWelcome(string template, string name, string url, int minutes) {

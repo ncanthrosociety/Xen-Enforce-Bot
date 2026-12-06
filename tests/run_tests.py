@@ -1,10 +1,14 @@
 """Integration scenarios for the bot. Run through tests/run.sh."""
+import contextlib
 import json
 import os
+import re
 import subprocess
 import sys
 import time
 import traceback
+import urllib.error
+import urllib.parse
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -15,6 +19,7 @@ SAVED = "The join message has been successfully changed."
 DEFAULT_WELCOME = "Welcome Alice, to the chat!"
 
 fake_url = None
+web_url = None
 _message_id = 0
 
 
@@ -497,13 +502,220 @@ def test_bot_introduces_itself_when_added_anonymously():
     assert verify_rows() == 0
 
 
+# --- Web verification pages ---------------------------------------------------
+
+CHALLENGE = "MjE1MjA1NzktMTAwOTk5OQ=="
+PAGES = {"hcaptcha": ("index.php", "verify.php", "h-captcha-response"),
+         "recaptcha": ("index_recaptcha.php", "verify_recaptcha.php", "g-recaptcha-response")}
+VERIFIED = "Successfully verified"
+INVALID = "activation key is not valid"
+
+
+def prepare_web():
+    """One unverified record, and no bot running that might expire it."""
+    compose("rm", "-sf", "bot")
+    sql("DELETE FROM verify;")
+    sql(f"INSERT INTO verify (`user`,`group`,challenge,texpire) VALUES (1,{GROUP},'{CHALLENGE}',2000000000);")
+    http("/_reset", {})
+
+
+def fetch(path, form=None):
+    """Requests a page, following redirects, and returns its HTML."""
+    data = None if form is None else urllib.parse.urlencode(form).encode()
+    try:
+        with urllib.request.urlopen(web_url + path, data=data, timeout=20) as response:
+            return response.read().decode()
+    except urllib.error.HTTPError as error:
+        return f"HTTP {error.code}\n{error.read().decode()}"
+
+
+def page(name, **query):
+    return fetch(f"/verify/{name}?{urllib.parse.urlencode(query)}")
+
+
+def submit(provider, token, actid=CHALLENGE):
+    _, handler, field = PAGES[provider]
+    form = {"actid": actid}
+    if token is not None:
+        form[field] = token
+        form["g-recaptcha-response"] = token  # hCaptcha's widget sends this name too.
+    return fetch("/verify/" + handler, form)
+
+
+def is_verified():
+    return sql(f"SELECT verified FROM verify WHERE challenge='{CHALLENGE}';").strip() == "1"
+
+
+def captcha_requests():
+    return http("/")["captcha"]
+
+
+def test_web_normal_verification():
+    for provider, (index, _, _) in PAGES.items():
+        prepare_web()
+        # The link form members already hold.
+        assert "Verify me!" in fetch(f"/{'' if provider == 'hcaptcha' else 'verify/' + index}?actid={CHALLENGE}")
+        result = submit(provider, "good-token")
+        assert VERIFIED in result, result[-1500:]
+        assert is_verified()
+        assert "already been activated" in page(index, actid=CHALLENGE)
+
+
+def test_web_token_is_sent_as_a_single_value():
+    token = "bad&secret=chosen-by-visitor&response=good-token"
+    for provider in PAGES:
+        prepare_web()
+        result = submit(provider, token)
+        sent_fields = captcha_requests()[-1]
+        assert sent_fields["response"] == [token], sent_fields
+        assert sent_fields["secret"] == ["test-secret"], sent_fields
+        assert not is_verified() and VERIFIED not in result
+
+
+def test_web_hcaptcha_site_key_is_checked():
+    prepare_web()
+    submit("hcaptcha", "good-token")
+    assert captcha_requests()[-1]["sitekey"] == ["test-sitekey"], captcha_requests()
+
+
+def test_web_failed_verification_never_verifies():
+    for provider in PAGES:
+        for token in ("bad-token", "", None, "service-broken"):
+            prepare_web()
+            result = submit(provider, token)
+            assert not is_verified(), (provider, token)
+            assert VERIFIED not in result and "Try again" in result, (provider, token, result[-1500:])
+            assert "Curl error" not in result and "Warning" not in result, result[-1500:]
+
+
+def test_web_certificates_are_checked():
+    # The fake service speaks plain HTTP, so this inspects the source.
+    folder = os.path.join(HERE, "..", "frontend", "src", "verify")
+    for name in os.listdir(folder):
+        if name.endswith(".php"):
+            with open(os.path.join(folder, name)) as source:
+                assert "SSL_VERIFY" not in source.read(), name
+
+
+def test_web_parameters_are_not_rendered_as_markup():
+    attack = '"><script>alert(1)</script>'
+    for index, _, _ in PAGES.values():
+        prepare_web()
+        for query in ({"actid": attack}, {"actid": CHALLENGE, "success": "0", "reason": attack},
+                      {"actid": CHALLENGE, "success": "1", "reason": attack},
+                      {"actid": CHALLENGE, "status": attack}):
+            html = page(index, **query)
+            assert "<script>alert" not in html, (index, query, html[-1500:])
+
+
+def test_web_visitor_cannot_choose_messages():
+    for index, _, _ in PAGES.values():
+        prepare_web()
+        for query in ({"success": "1", "reason": "FORGED"}, {"success": "0", "reason": "FORGED"},
+                      {"status": "ok"}, {"status": "FORGED"}):
+            html = page(index, actid=CHALLENGE, **query)
+            assert "FORGED" not in html and VERIFIED not in html, (index, query, html[-1500:])
+
+
+def test_web_queries_cannot_be_altered():
+    for index, _, _ in PAGES.values():
+        prepare_web()
+        assert INVALID in page(index, actid="' OR '1'='1")
+    prepare_web()
+    submit("hcaptcha", "good-token", actid="' OR '1'='1")
+    assert not is_verified()
+
+
+def nginx_url():
+    return "http://" + compose("port", "nginx", "80").strip()
+
+
+def restart_web():
+    global web_url
+    compose("up", "-d", "--no-deps", "--force-recreate", "php", "nginx")
+    web_url = nginx_url()
+    wait_for("the web server", lambda: fetch("/verify/xga.nav.css") is not None)
+
+
+@contextlib.contextmanager
+def web_settings(**variables):
+    """Runs the web containers with different settings for the duration."""
+    os.environ.update(variables)
+    try:
+        restart_web()
+        yield
+    finally:
+        for name in variables:
+            del os.environ[name]
+        restart_web()
+
+
+def assert_nothing_internal(html):
+    for leak in ("Warning", "Notice", "Deprecated", "Fatal", "/var/www", "Access denied", "mysqli"):
+        assert leak not in html, (leak, html[-1500:])
+
+
+def test_web_bad_requests_show_no_internals():
+    for index, handler, _ in PAGES.values():
+        prepare_web()
+        for html in (fetch(f"/verify/{index}"), fetch(f"/verify/{index}?actid[]=x&status[]=y"),
+                     fetch(f"/verify/{handler}"), fetch(f"/verify/{handler}", {"actid[]": "x"})):
+            assert_nothing_internal(html)
+            assert "No activation ID specified" in html, html[-1500:]
+
+
+def test_web_database_failure_shows_no_internals():
+    prepare_web()
+    with web_settings(TEST_WEB_DB_PASSWORD="wrong"):
+        for html in (page("index.php", actid=CHALLENGE), submit("hcaptcha", "good-token")):
+            assert_nothing_internal(html)
+            assert "unavailable" in html, html[-1500:]
+    assert not is_verified()
+
+
+def test_web_recaptcha_is_offered_only_when_configured():
+    prepare_web()
+    assert "index_recaptcha.php" in page("index.php", actid=CHALLENGE)
+    with web_settings(TEST_RECAPTCHA_SITEKEY="", TEST_RECAPTCHA_SECRET=""):
+        html = page("index.php", actid=CHALLENGE)
+        assert "Verify me!" in html and "index_recaptcha.php" not in html, html[-1500:]
+        html = page("index_recaptcha.php", actid=CHALLENGE)
+        assert "h-captcha" in html and "g-recaptcha" not in html, html[-1500:]
+        submit("recaptcha", "good-token")
+        assert not is_verified() and captcha_requests() == [], captcha_requests()
+
+
+# --- Web: verification IDs ---------------------------------------------------
+
+def join_and_get_challenge():
+    seen = len(sent())
+    push(join())
+    welcome = expect_new(seen, "?actid=")
+    actid = re.search(r"\?actid=([^\s\"<]+)", welcome).group(1)
+    wait_for("the verify row", lambda: sql(f"SELECT challenge FROM verify WHERE `group`={GROUP};").strip() == actid)
+    return actid
+
+
+def test_web_verification_ids_cannot_be_derived():
+    prepare(existing_group=True)
+    first = join_and_get_challenge()
+    second = join_and_get_challenge()
+    assert first != second, "the same user and group gave the same ID twice"
+    assert re.fullmatch("[0-9a-f]{32}", second), second
+    result = submit("hcaptcha", "good-token", actid=second)
+    assert VERIFIED in result, result[-1500:]
+    assert sql(f"SELECT verified FROM verify WHERE challenge='{second}';").strip() == "1"
+
+
 # --- runner -------------------------------------------------------------------
 
 def start_stack():
     global fake_url
     compose("down", "-v", "--remove-orphans", check=False)
-    compose("build", "bot")
-    compose("up", "-d", "database", "telegram")
+    global web_url
+    compose("build", "bot", "php")
+    compose("up", "-d", "database", "telegram", "php", "nginx")
+    web_url = nginx_url()
     fake_url = "http://" + compose("port", "telegram", "8081").strip()
     wait_for("the fake Telegram API", lambda: http("/"))
     wait_for_database()

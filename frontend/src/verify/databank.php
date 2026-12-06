@@ -7,6 +7,10 @@
 
 	}
 
+	// Every page includes this file first: problems go to the log, never to the visitor.
+	ini_set('display_errors', '0');
+	ini_set('log_errors', '1');
+
 	$host = getenv("MYSQL_HOST"); // Cannot be localhost or new mysqli() will error.
 	$user = getenv("MYSQL_USER_USERNAME");
 	$password = getenv("MYSQL_USER_PASSWORD");
@@ -35,7 +39,9 @@
 		$DB_OBJ->real_connect($host, $user, $password, $dbdatabase, NULL, NULL,
                           MYSQLI_CLIENT_SSL_DONT_VERIFY_SERVER_CERT); // TODO IF insecure ... ELSE ...
 	} catch (mysqli_sql_exception $e) {
-		die('Failed to connect: ' . $e->getMessage());
+		error_log('Database connection failed: ' . $e->getMessage());
+		http_response_code(503);
+		die('The verification service is unavailable. Please try again in a few minutes.');
 	}
 	$DB_OBJ->set_charset('utf8');
 

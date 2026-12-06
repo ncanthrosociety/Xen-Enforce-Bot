@@ -1,4 +1,4 @@
-# Test stack: the real bot and database against a fake Telegram API.
+# Test stack: the real bot, web pages and database against fake Telegram and CAPTCHA APIs.
 # Run it through ./tests/run.sh. All credentials here are throwaway test values.
 name: xeb-test
 
@@ -24,6 +24,34 @@ services:
       - ./fake_telegram.py:/fake/fake_telegram.py:ro
     ports:
       - "127.0.0.1::8081"
+
+  php:
+    build:
+      context: ../frontend/
+    environment:
+      MYSQL_HOST: database
+      MYSQL_USER_USERNAME: xenfbot
+      MYSQL_USER_PASSWORD: ${TEST_WEB_DB_PASSWORD-test-only}
+      MYSQL_DATABASE: xenfbot
+      MYSQL_VERIFY_TABLE: verify
+      XEN_HCAPTCHA_SITEKEY: test-sitekey
+      XEN_HCAPTCHA_SECRET: test-secret
+      XEN_RECAPTCHA_SITEKEY: ${TEST_RECAPTCHA_SITEKEY-test-sitekey}
+      XEN_RECAPTCHA_SECRET: ${TEST_RECAPTCHA_SECRET-test-secret}
+      XEN_HCAPTCHA_VERIFY_URL: http://telegram:8081/captcha/hcaptcha
+      XEN_RECAPTCHA_VERIFY_URL: http://telegram:8081/captcha/recaptcha
+    volumes:
+      - ../frontend/src:/var/www/html:ro
+
+  nginx:
+    image: nginx:1.23-alpine
+    depends_on:
+      - php
+    volumes:
+      - ../frontend/src:/var/www/html:ro
+      - ../infrastructure/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "127.0.0.1::80"
 
   bot:
     build:
