@@ -502,6 +502,72 @@ def test_bot_introduces_itself_when_added_anonymously():
     assert verify_rows() == 0
 
 
+# --- Member names are shown literally -----------------------------------------
+
+MARKUP_NAME = '<a href="https://spam.example">Free & easy</a>'
+ESCAPED_NAME = "&lt;a href=&quot;https://spam.example&quot;&gt;Free &amp; easy&lt;/a&gt;"
+
+
+def join_as(name):
+    member = dict(ALICE, first_name=name)
+    return message(new_chat_members=[member], **{"from": member})
+
+
+def expect_html(fragment):
+    expect_sent(fragment)
+    params = [p for p in calls("sendMessage", accepted_only=True) if fragment in p["text"]][-1]
+    assert params.get("parse_mode") == "HTML", params
+    assert "<a href" not in params["text"], params["text"]
+    return params["text"]
+
+
+def test_name_is_literal_in_default_welcome():
+    prepare(existing_group=True)
+    push(join_as(MARKUP_NAME))
+    expect_html(f"Welcome {ESCAPED_NAME}, to the chat!")
+
+
+def test_name_is_literal_in_custom_welcome():
+    prepare()
+    add_group({"verifyask": "'<b>Hello</b> %NAME, verify at %ACTURL'"})
+    push(join_as(MARKUP_NAME))
+    expect_html(f"<b>Hello</b> {ESCAPED_NAME}, verify at https://verify.example.org/")
+
+
+def test_plain_text_welcome_shows_the_name_unchanged():
+    # Refuse the HTML attempt, so the same text goes out without formatting.
+    prepare({"reject_text": "&lt;"})
+    add_group({"verifyask": "'<b>Hello</b> %NAME, verify at %ACTURL'"})
+    push(join_as(MARKUP_NAME))
+    text = expect_sent(f"<b>Hello</b> {MARKUP_NAME}, verify at")
+    params = [p for p in calls("sendMessage", accepted_only=True) if p["text"] == text][-1]
+    assert "parse_mode" not in params, params
+
+
+def test_name_cannot_smuggle_in_placeholders():
+    prepare()
+    add_group({"verifyask": "'Hello %NAME, you have %DURATION minutes: %ACTURL'"})
+    push(join_as("%ACTURL %DURATION"))
+    expect_sent("Hello %ACTURL %DURATION, you have 30 minutes: https://verify.example.org/")
+
+
+def check_announcement(options, expected):
+    prepare({"member_name": MARKUP_NAME})
+    add_group(options)
+    push(join())
+    wait_for("a verify row", lambda: verify_rows() == 1)
+    sql("UPDATE verify SET verified=1;")
+    expect_html(expected)
+
+
+def test_name_is_literal_in_default_announcement():
+    check_announcement({}, f"{ESCAPED_NAME} has successfully completed verification.")
+
+
+def test_name_is_literal_in_custom_announcement():
+    check_announcement({"verifymessage": "'<i>Welcome</i> %NAME!'"}, f"<i>Welcome</i> {ESCAPED_NAME}!")
+
+
 # --- Web verification pages ---------------------------------------------------
 
 CHALLENGE = "MjE1MjA1NzktMTAwOTk5OQ=="

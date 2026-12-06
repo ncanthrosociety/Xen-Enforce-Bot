@@ -44,7 +44,8 @@ def handle_api(method, params):
                       "chat": {"id": int(params["chat_id"])}}
     if method == "getChatMember":
         return True, {"status": "administrator",
-                      "user": {"id": int(params["user_id"]), "first_name": "Alice"}}
+                      "user": {"id": int(params["user_id"]),
+                               "first_name": options.get("member_name", "Alice")}}
     if method == "getUserProfilePhotos":
         # A malformed result makes the kicknoicons filter throw.
         return True, True if options.get("bad_profile_photos") else {"total_count": 1}
