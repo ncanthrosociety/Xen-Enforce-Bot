@@ -3,6 +3,8 @@
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
+use xeb::config::Settings;
+use xeb::store::Store;
 
 #[derive(Parser)]
 #[command(name = "xeb", version, about)]
@@ -31,11 +33,29 @@ impl Command {
     }
 }
 
-fn main() -> ExitCode {
+#[tokio::main]
+async fn main() -> ExitCode {
     let cli = Cli::parse();
-    // Each command is filled in by a later task.
-    eprintln!("xeb {}: not implemented yet", cli.command.name());
-    ExitCode::from(2)
+    let outcome = match cli.command {
+        Command::Migrate => migrate().await,
+        // The rest are filled in by later tasks.
+        other => Err(format!("{} is not implemented yet", other.name())),
+    };
+    match outcome {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("xeb: {message}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+async fn migrate() -> Result<(), String> {
+    let settings = Settings::from_env().map_err(|e| e.to_string())?;
+    let store = Store::connect(&settings).await.map_err(|e| e.to_string())?;
+    let count = store.migrate().await.map_err(|e| e.to_string())?;
+    println!("schema is up to date ({count} migrations)");
+    Ok(())
 }
 
 #[cfg(test)]
