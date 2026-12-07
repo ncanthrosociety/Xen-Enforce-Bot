@@ -1,0 +1,262 @@
+//! Deciding what a message is for, by who sent it.
+//!
+//! | Sender | Handled |
+//! |--------|---------|
+//! | A person | new members, then commands and message handlers, then raw handlers |
+//! | An anonymous admin | the members they add, and their commands |
+//! | Any other bot or channel | only the members it adds |
+//!
+//! Later modules add what happens by registering [`Hooks`].
+
+use std::collections::BTreeMap;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+
+use super::commands::{self, Invocation};
+use super::{Handler, Incoming};
+use crate::i18n::Translations;
+use crate::settings::Groups;
+use crate::store::{GroupId, GroupSettings, Store};
+use crate::telegram::{Client, Message, User};
+
+/// The version and contact address the bot introduces itself with.
+const VERSION: &str = " BRN 'MASTER' 4.0.8 (Noodle Dragon) ";
+const CONTACT: &str = "contact@ncanthrosociety.com";
+
+pub type HandlerError = Box<dyn std::error::Error + Send + Sync>;
+pub type Task<'a, T> = Pin<Box<dyn Future<Output = Result<T, HandlerError>> + Send + 'a>>;
+
+/// Whether the handlers after this one still get the message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Flow {
+    Continue,
+    Stop,
+}
+
+/// What every handler can reach.
+#[derive(Clone)]
+pub struct Services {
+    pub client: Client,
+    pub store: Store,
+    pub groups: Groups,
+}
+
+/// One message being handled.
+pub struct Context<'a> {
+    pub services: &'a Services,
+    pub update_id: i64,
+    pub message: &'a Message,
+    pub settings: Arc<GroupSettings>,
+}
+
+impl Context<'_> {
+    pub fn group(&self) -> GroupId {
+        self.message.chat.id
+    }
+
+    /// A text in the group's language.
+    pub fn text(&self, key: &str, args: &[&str]) -> String {
+        Translations::built_in().text(&self.settings.language, key, args)
+    }
+
+    /// Sends a plain message to the group. A refusal is already logged by the client.
+    pub async fn say(&self, text: &str) {
+        let _ = self
+            .services
+            .client
+            .send_message(self.group(), text, None)
+            .await;
+    }
+}
+
+/// Runs for each member who joins.
+pub trait JoinHandler: Send + Sync {
+    fn name(&self) -> &'static str;
+    fn joined<'a>(&'a self, context: &'a Context<'a>, member: &'a User) -> Task<'a, Flow>;
+}
+
+/// Runs for a person's message.
+pub trait MessageHandler: Send + Sync {
+    fn name(&self) -> &'static str;
+    fn message<'a>(&'a self, context: &'a Context<'a>) -> Task<'a, Flow>;
+}
+
+/// A command. Only administrators can run one.
+pub trait Command: Send + Sync {
+    /// With its slash, such as `/xeverify`.
+    fn name(&self) -> &'static str;
+    fn run<'a>(&'a self, context: &'a Context<'a>, command: &'a Invocation<'a>) -> Task<'a, ()>;
+}
+
+/// What the later modules add, in the order added.
+#[derive(Default)]
+pub struct Hooks {
+    joins: Vec<Box<dyn JoinHandler>>,
+    messages: Vec<Box<dyn MessageHandler>>,
+    raw: Vec<Box<dyn MessageHandler>>,
+    commands: BTreeMap<&'static str, Box<dyn Command>>,
+}
+
+impl Hooks {
+    pub fn on_join(&mut self, handler: impl JoinHandler + 'static) {
+        self.joins.push(Box::new(handler));
+    }
+
+    /// For messages with text, after any command in them.
+    pub fn on_message(&mut self, handler: impl MessageHandler + 'static) {
+        self.messages.push(Box::new(handler));
+    }
+
+    /// For every message of a person, last.
+    pub fn on_any_message(&mut self, handler: impl MessageHandler + 'static) {
+        self.raw.push(Box::new(handler));
+    }
+
+    pub fn command(&mut self, command: impl Command + 'static) {
+        self.commands.insert(command.name(), Box::new(command));
+    }
+}
+
+pub struct Router {
+    hooks: Hooks,
+    services: Services,
+    me: User,
+}
+
+impl Router {
+    pub fn new(hooks: Hooks, services: Services, me: User) -> Self {
+        Self {
+            hooks,
+            services,
+            me,
+        }
+    }
+
+    async fn new_members(&self, context: &Context<'_>, members: &[User]) {
+        for member in members {
+            if member.id == self.me.id {
+                self.introduce(context).await;
+            }
+            // Bots are not challenged.
+            if member.is_bot {
+                continue;
+            }
+            for handler in &self.hooks.joins {
+                match handler.joined(context, member).await {
+                    Ok(Flow::Continue) => {}
+                    Ok(Flow::Stop) => break,
+                    Err(error) => failed(context, handler.name(), &error),
+                }
+            }
+        }
+    }
+
+    /// Said when the bot is added to a group; in English, as the group has chosen nothing yet.
+    async fn introduce(&self, context: &Context<'_>) {
+        let translations = Translations::built_in();
+        let english = translations.language("en");
+        let name = translations.text("en", "locale/currentLangName", &[]);
+        let about = translations.text(
+            "en",
+            "basic/xenfbot",
+            &[VERSION, &name, &english.authors, &english.version, CONTACT],
+        );
+        let welcome = translations.text("en", "basic/welcome", &[]);
+        context.say(&format!("{about}\n\n{welcome}")).await;
+    }
+
+    async fn command(&self, context: &Context<'_>) {
+        let Some(text) = &context.message.text else {
+            return;
+        };
+        let username = self.me.username.as_deref().unwrap_or_default();
+        let Some(invocation) = commands::read(text, username) else {
+            return;
+        };
+        let Some(command) = self.hooks.commands.get(invocation.name) else {
+            return;
+        };
+        match self.is_admin(context).await {
+            Some(true) => {
+                if let Err(error) = command.run(context, &invocation).await {
+                    failed(context, command.name(), &error);
+                }
+            }
+            Some(false) => {
+                context
+                    .say(&context.text("basic/commands/noPermission", &[]))
+                    .await;
+            }
+            None => {}
+        }
+    }
+
+    /// `None` if Telegram cannot say, in which case nothing is run.
+    async fn is_admin(&self, context: &Context<'_>) -> Option<bool> {
+        if context.message.is_from_anonymous_admin() {
+            return Some(true);
+        }
+        let sender = context.message.from.as_ref()?;
+        match self
+            .services
+            .client
+            .get_chat_member(context.group(), sender.id)
+            .await
+        {
+            Ok(member) => Some(member.is_admin()),
+            Err(error) => {
+                tracing::warn!(group = %context.group(), %error, "cannot tell whether the sender is an admin");
+                None
+            }
+        }
+    }
+
+    async fn run_message_handlers(
+        &self,
+        context: &Context<'_>,
+        handlers: &[Box<dyn MessageHandler>],
+    ) {
+        for handler in handlers {
+            match handler.message(context).await {
+                Ok(Flow::Continue) => {}
+                Ok(Flow::Stop) => break,
+                Err(error) => failed(context, handler.name(), &error),
+            }
+        }
+    }
+}
+
+/// A handler's failure never stops the others.
+fn failed(context: &Context<'_>, what: &str, _error: &HandlerError) {
+    tracing::warn!(group = %context.group(), what, "a handler failed");
+}
+
+impl Handler for Router {
+    async fn handle(&self, incoming: Incoming) {
+        let message = &incoming.message;
+        let context = Context {
+            services: &self.services,
+            update_id: incoming.update_id,
+            message,
+            settings: incoming.settings.clone(),
+        };
+        let anonymous_admin = message.is_from_anonymous_admin();
+        let person = !anonymous_admin && message.from.as_ref().is_some_and(|from| !from.is_bot);
+
+        // Whoever added them, members who join are handled.
+        if let Some(members) = &message.new_chat_members {
+            self.new_members(&context, members).await;
+        }
+        if person || anonymous_admin {
+            self.command(&context).await;
+        }
+        if person {
+            if message.text.is_some() {
+                self.run_message_handlers(&context, &self.hooks.messages)
+                    .await;
+            }
+            self.run_message_handlers(&context, &self.hooks.raw).await;
+        }
+    }
+}

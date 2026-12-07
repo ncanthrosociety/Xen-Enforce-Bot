@@ -3,7 +3,7 @@
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use xeb::bot::{self, BotError};
+use xeb::bot::{self, BotError, Hooks, Router, Services};
 use xeb::config::{BotSettings, Settings, WebSettings};
 use xeb::settings::Groups;
 use xeb::shutdown::Shutdown;
@@ -87,8 +87,8 @@ async fn serve_all() -> Result<(), String> {
         .await
         .map_err(|e| format!("cannot listen on {}: {e}", web.listen))?;
     tracing::info!(address = %web.listen, "listening");
-    let state =
-        AppState::new(store, web).map_err(|e| format!("cannot set up the web client: {e}"))?;
+    let state = AppState::new(store.clone(), web)
+        .map_err(|e| format!("cannot set up the web client: {e}"))?;
 
     let shutdown = Shutdown::default();
     tokio::spawn({
@@ -102,10 +102,16 @@ async fn serve_all() -> Result<(), String> {
         let shutdown = shutdown.clone();
         serve(listener, state, async move { shutdown.wait().await })
     });
+    let services = Services {
+        client: client.clone(),
+        store,
+        groups: groups.clone(),
+    };
     let mut bot = tokio::spawn(bot::run(
         client,
         groups,
-        |_| bot::Unrouted,
+        // What the bot does arrives with the verification and moderation modules.
+        move |me| Router::new(Hooks::default(), services, me),
         shutdown.clone(),
     ));
     // Whichever ends first, for whatever reason, the other is asked to stop and waited for.

@@ -1,10 +1,16 @@
 //! The bot: connecting to Telegram and receiving what it sends.
 
+pub mod commands;
 mod poll;
+mod route;
 
 use std::time::Duration;
 
 pub use poll::{Handler, Incoming};
+pub use route::{
+    Command, Context, Flow, HandlerError, Hooks, JoinHandler, MessageHandler, Router, Services,
+    Task,
+};
 
 use crate::settings::Groups;
 use crate::shutdown::Shutdown;
@@ -34,13 +40,6 @@ pub async fn run<H: Handler>(
     tracing::info!("connected to Telegram");
     let handler = handler(me);
     poll::poll(&client, &groups, &handler, &shutdown).await
-}
-
-/// Handles nothing: routing and commands come next.
-pub struct Unrouted;
-
-impl Handler for Unrouted {
-    async fn handle(&self, _: Incoming) {}
 }
 
 /// Who the bot is, asking until Telegram answers, with growing pauses. `None` if a stop
