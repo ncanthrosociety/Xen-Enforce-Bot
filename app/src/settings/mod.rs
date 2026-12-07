@@ -45,6 +45,11 @@ impl Groups {
         Ok(settings)
     }
 
+    /// Whether the database answers now, whatever is cached.
+    pub async fn database_reachable(&self) -> bool {
+        self.store.ping().await.is_ok()
+    }
+
     /// Forgets a group's settings, so the next use reads them again.
     pub fn invalidate(&self, group: GroupId) {
         let mut cache = self.cache();

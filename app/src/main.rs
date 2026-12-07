@@ -5,6 +5,7 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand};
 use xeb::bot::{self, BotError};
 use xeb::config::{BotSettings, Settings, WebSettings};
+use xeb::settings::Groups;
 use xeb::shutdown::Shutdown;
 use xeb::store::{KeyInit, Store};
 use xeb::telegram::Client;
@@ -81,6 +82,7 @@ async fn serve_all() -> Result<(), String> {
     }
     let client = Client::new(bot.api_base.as_deref(), bot.token)
         .map_err(|e| format!("cannot set up the Telegram client: {e}"))?;
+    let groups = Groups::new(store.clone());
     let listener = tokio::net::TcpListener::bind(web.listen)
         .await
         .map_err(|e| format!("cannot listen on {}: {e}", web.listen))?;
@@ -100,7 +102,12 @@ async fn serve_all() -> Result<(), String> {
         let shutdown = shutdown.clone();
         serve(listener, state, async move { shutdown.wait().await })
     });
-    let mut bot = tokio::spawn(bot::run(client, shutdown.clone()));
+    let mut bot = tokio::spawn(bot::run(
+        client,
+        groups,
+        |_| bot::Unrouted,
+        shutdown.clone(),
+    ));
     // Whichever ends first, for whatever reason, the other is asked to stop and waited for.
     let (pages, bot) = tokio::select! {
         ended = &mut pages => {
