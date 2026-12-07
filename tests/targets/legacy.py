@@ -273,16 +273,7 @@ _certs = {}
 
 
 def _make_certificate():
-    """A self-signed certificate for the fake service, valid for a day, in a new temporary folder."""
-    folder = tempfile.mkdtemp(prefix="xeb-test-cert-")
-    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
-                    "-subj", "/CN=telegram", "-addext", "subjectAltName=DNS:telegram,IP:127.0.0.1",
-                    "-keyout", os.path.join(folder, "key.pem"), "-out", os.path.join(folder, "cert.pem")],
-                   check=True, capture_output=True)
-    # The fake runs as another user inside its container; this key protects nothing.
-    os.chmod(folder, 0o755)
-    for name in ("key.pem", "cert.pem"):
-        os.chmod(os.path.join(folder, name), 0o644)
+    folder = support.make_certificate()
     _certs["dir"] = folder
     os.environ["TEST_CERT_DIR"] = folder
 

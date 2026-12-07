@@ -11,7 +11,7 @@ use std::sync::Arc;
 use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
-use axum::routing::{get, post};
+use axum::routing::get;
 use tokio::net::TcpListener;
 
 use crate::config::WebSettings;
@@ -41,8 +41,14 @@ pub fn router(state: AppState) -> Router {
         .route("/", get(pages::hcaptcha_page))
         .route("/verify/index.php", get(pages::hcaptcha_page))
         .route("/verify/index_recaptcha.php", get(pages::recaptcha_page))
-        .route("/verify/verify.php", post(submit::hcaptcha))
-        .route("/verify/verify_recaptcha.php", post(submit::recaptcha))
+        .route(
+            "/verify/verify.php",
+            get(submit::hcaptcha).post(submit::hcaptcha),
+        )
+        .route(
+            "/verify/verify_recaptcha.php",
+            get(submit::recaptcha).post(submit::recaptcha),
+        )
         .route("/verify/xga.breathe.css", get(pages::stylesheet_breathe))
         .route("/verify/xga.nav.css", get(pages::stylesheet_nav))
         .route("/verify/xayrga.png", get(pages::logo))

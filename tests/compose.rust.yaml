@@ -59,6 +59,8 @@ services:
     command: python -I -u /fake/fake_telegram.py
     volumes:
       - ./fake_telegram.py:/fake/fake_telegram.py:ro
+      # Holds a certificate made by the test run, when there is one.
+      - ${TEST_CERT_DIR:-.}:/certs:ro
 
   migrate:
     image: xeb-parity
@@ -85,8 +87,8 @@ services:
       XEN_HCAPTCHA_SECRET: test-secret
       XEN_RECAPTCHA_SITEKEY: ${TEST_RECAPTCHA_SITEKEY-test-sitekey}
       XEN_RECAPTCHA_SECRET: ${TEST_RECAPTCHA_SECRET-test-secret}
-      XEN_HCAPTCHA_VERIFY_URL: http://telegram:8081/captcha/hcaptcha
-      XEN_RECAPTCHA_VERIFY_URL: http://telegram:8081/captcha/recaptcha
+      XEN_HCAPTCHA_VERIFY_URL: ${TEST_CAPTCHA_BASE:-http://telegram:8081/captcha}/hcaptcha
+      XEN_RECAPTCHA_VERIFY_URL: ${TEST_CAPTCHA_BASE:-http://telegram:8081/captcha}/recaptcha
     depends_on:
       migrate: {condition: service_completed_successfully}
       telegram: {condition: service_started}

@@ -139,7 +139,7 @@ for path, kind in (("/verify/xga.breathe.css", "text/css"), ("/verify/xga.nav.cs
     status, headers, body = get(path)
     check(status == 200 and headers.get_content_type() == kind and len(body) > 100, path)
 check(get("/healthz")[0] == 200, "/healthz")
-check(get("/verify/verify.php")[0] == 405, "a GET of the form handler")
+check(b"No activation ID" in get("/verify/verify.php")[2], "a GET of the form handler is sent back to the page")
 for path in ("/etc/passwd", "/verify/../../etc/passwd", "/verify/index.php%00.php"):
     check(get(path)[0] in (400, 404), "a file path is refused: " + path)
 print("through nginx:", "ok" if not bad else "FAILED: " + "; ".join(bad))

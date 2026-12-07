@@ -1,5 +1,8 @@
 """Plumbing every target and the harness share: the fake API, web requests and waiting."""
 import json
+import os
+import subprocess
+import tempfile
 import time
 import types
 import urllib.error
@@ -45,3 +48,17 @@ def wait_for(what, condition, timeout=60):
         time.sleep(0.5)
     what = what() if callable(what) else what
     raise AssertionError(f"timed out waiting for {what}\n--- bot log ---\n{state.logs()[-3000:]}")
+
+
+def make_certificate():
+    """A self-signed certificate for the fake service, valid for a day, in a new temporary folder."""
+    folder = tempfile.mkdtemp(prefix="xeb-test-cert-")
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+                    "-subj", "/CN=telegram", "-addext", "subjectAltName=DNS:telegram,IP:127.0.0.1",
+                    "-keyout", os.path.join(folder, "key.pem"), "-out", os.path.join(folder, "cert.pem")],
+                   check=True, capture_output=True)
+    # The fake runs as another user inside its container; this key protects nothing.
+    os.chmod(folder, 0o755)
+    for name in ("key.pem", "cert.pem"):
+        os.chmod(os.path.join(folder, name), 0o644)
+    return folder
