@@ -16,7 +16,10 @@ COPY assets ./assets
 RUN touch src/main.rs && cargo build --release --locked
 
 FROM debian:trixie-slim
-RUN useradd --system --no-create-home xeb
+# The system's trusted certificates, to check the CAPTCHA services' certificates.
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --no-create-home xeb
 COPY --from=build /app/target/release/xeb /usr/local/bin/xeb
 USER xeb
 ENTRYPOINT ["xeb"]

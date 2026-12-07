@@ -51,6 +51,59 @@ services:
     environment: {TRUSTED_PROXY_CIDR: 192.0.2.0/24, UPSTREAM: "program:8080"}
     volumes: ["../infrastructure/nginx/app.conf:/etc/nginx/templates/default.conf.template:ro"]
 
+  # --- The web stack (profile `web`): the program behind nginx, against a fake CAPTCHA
+  # service. Only nginx publishes a port, on the local address. ---
+  telegram:
+    image: python:3-alpine
+    profiles: [web]
+    command: python -I -u /fake/fake_telegram.py
+    volumes:
+      - ./fake_telegram.py:/fake/fake_telegram.py:ro
+
+  migrate:
+    image: xeb-parity
+    build: {context: ../app}
+    profiles: [web]
+    command: ["migrate"]
+    environment: &program-environment
+      POSTGRES_HOST: database
+      POSTGRES_DB: xeb
+      XEB_DB_USER: ${XEB_TEST_APP_USER:?run through tests/rust.sh}
+      XEB_DB_PASSWORD: ${XEB_TEST_APP_PASSWORD:?run through tests/rust.sh}
+      XEB_ENCRYPTION_KEY: test-only-encryption-key-0123456789abcdef
+      XEB_HASH_KEY: test-only-hash-key-0123456789abcdefghijkl
+    depends_on: {database: {condition: service_healthy}}
+
+  web:
+    image: xeb-parity
+    profiles: [web]
+    command: ["serve"]
+    environment:
+      <<: *program-environment
+      XEB_LISTEN: 0.0.0.0:8080
+      XEN_HCAPTCHA_SITEKEY: test-sitekey
+      XEN_HCAPTCHA_SECRET: test-secret
+      XEN_RECAPTCHA_SITEKEY: ${TEST_RECAPTCHA_SITEKEY-test-sitekey}
+      XEN_RECAPTCHA_SECRET: ${TEST_RECAPTCHA_SECRET-test-secret}
+      XEN_HCAPTCHA_VERIFY_URL: http://telegram:8081/captcha/hcaptcha
+      XEN_RECAPTCHA_VERIFY_URL: http://telegram:8081/captcha/recaptcha
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      telegram: {condition: service_started}
+
+  nginx:
+    image: nginx:1.29-alpine
+    profiles: [web]
+    environment:
+      # Nothing here is a trusted proxy unless a test says so.
+      TRUSTED_PROXY_CIDR: ${TEST_TRUSTED_PROXY_CIDR:-192.0.2.0/24}
+      UPSTREAM: web:8080
+    volumes:
+      - ../infrastructure/nginx/app.conf:/etc/nginx/templates/default.conf.template:ro
+    depends_on: [web]
+    ports:
+      - "127.0.0.1::80"
+
 networks:
   default:
     name: xeb-rust-test

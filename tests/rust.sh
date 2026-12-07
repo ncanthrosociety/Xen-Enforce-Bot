@@ -10,7 +10,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 
 IMAGE="rust:$(sed -n 's/^channel = "\(.*\)"/\1/p' app/rust-toolchain.toml)-slim"
-COMPOSE=(docker compose -f tests/compose.rust.yaml --profile edge)
+COMPOSE=(docker compose -f tests/compose.rust.yaml --profile edge --profile web)
 NETWORK=xeb-rust-test
 status=0
 fail() { echo "FAIL: $*" >&2; status=1; }
@@ -115,6 +115,50 @@ if wait_for_file "$WORK/signals/address-ready"; then
 fi
 wait "$ADDRESS" || { fail "the address test"; tail -n 25 "$WORK/logs/address.log" >&2; }
 "${COMPOSE[@]}" logs --no-log-prefix nginx-trusting nginx-untrusting >"$WORK/logs/nginx.log" 2>&1
+
+# --- The web stack: pages, style sheets and logo through nginx; nothing else published. ---
+if "${COMPOSE[@]}" build migrate >"$WORK/logs/build.log" 2>&1 \
+    && "${COMPOSE[@]}" up -d --wait nginx >>"$WORK/logs/build.log" 2>&1; then
+    docker run --rm --network "$NETWORK" -i python:3-alpine python -I - <<'PY' || fail "the pages through nginx"
+import sys, urllib.error, urllib.request
+def get(path):
+    try:
+        with urllib.request.urlopen("http://nginx:80" + path, timeout=15) as r:
+            return r.status, r.headers, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.headers, e.read()
+bad = []
+def check(ok, what):
+    if not ok:
+        bad.append(what)
+status, headers, body = get("/verify/index.php?actid=nope")
+check(status == 200 and b"not valid" in body, "the page for an unknown link")
+check(get("/")[0] == 200, "the root page")
+for path, kind in (("/verify/xga.breathe.css", "text/css"), ("/verify/xga.nav.css", "text/css"),
+                   ("/verify/xayrga.png", "image/png")):
+    status, headers, body = get(path)
+    check(status == 200 and headers.get_content_type() == kind and len(body) > 100, path)
+check(get("/healthz")[0] == 200, "/healthz")
+check(get("/verify/verify.php")[0] == 405, "a GET of the form handler")
+for path in ("/etc/passwd", "/verify/../../etc/passwd", "/verify/index.php%00.php"):
+    check(get(path)[0] in (400, 404), "a file path is refused: " + path)
+print("through nginx:", "ok" if not bad else "FAILED: " + "; ".join(bad))
+sys.exit(1 if bad else 0)
+PY
+    published="$(docker ps --filter "label=com.docker.compose.project=xeb-rust-test" --format '{{.Names}} {{.Ports}}' | grep -- '->' || true)"
+    unexpected="$(printf '%s\n' "$published" | grep -v '^xeb-rust-test-nginx-1 127\.0\.0\.1:[0-9]*->80/tcp' | grep . || true)"
+    [ -z "$unexpected" ] || fail "a port is published that should not be: $unexpected"
+    if grep -nE '^\s*(root|alias|fastcgi_pass|index)\b' infrastructure/nginx/app.conf; then
+        fail "app.conf serves files or runs PHP"
+    fi
+    docker run --rm --entrypoint ls xeb-parity /etc/ssl/certs/ca-certificates.crt >/dev/null \
+        || fail "the program's image has no trusted certificates"
+else
+    fail "the web stack did not start"; tail -n 20 "$WORK/logs/build.log" >&2
+fi
+for service in web nginx telegram; do
+    "${COMPOSE[@]}" logs --no-log-prefix "$service" >"$WORK/logs/$service.log" 2>&1
+done
 
 # --- Search every log for secrets and user data. ---
 "${COMPOSE[@]}" logs --no-log-prefix database >"$WORK/logs/database.log" 2>&1
