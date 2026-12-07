@@ -30,6 +30,7 @@ SECRETS=(
     3f9a7c1e5b2d4086a1c7e9d3f5b82460 forced-link-9d8c7b6a5f4e3d2c1b0a
     reason-text-that-must-stay-private-6a2f
     web-link-8f3b6a1c9d2e4075 tok-3c8e1f7a5d9b2046
+    123456:test-bot-token-9f8e7d6c5b4a
 )
 
 WORK="$(mktemp -d)"
