@@ -64,7 +64,7 @@ struct Page<'a> {
 }
 
 #[derive(Clone, Copy)]
-enum Provider {
+pub enum Provider {
     HCaptcha,
     ReCaptcha,
 }
@@ -111,11 +111,11 @@ async fn lookup(state: &AppState, actid: &str) -> Result<Lookup, crate::store::S
     })
 }
 
-fn unavailable() -> Response {
+pub fn unavailable() -> Response {
     (StatusCode::SERVICE_UNAVAILABLE, no_store(Html(UNAVAILABLE))).into_response()
 }
 
-fn no_store(body: impl IntoResponse) -> Response {
+pub fn no_store(body: impl IntoResponse) -> Response {
     let mut response = body.into_response();
     response
         .headers_mut()

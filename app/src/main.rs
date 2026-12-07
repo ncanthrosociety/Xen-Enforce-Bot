@@ -65,7 +65,9 @@ async fn serve_web() -> Result<(), String> {
         .await
         .map_err(|e| format!("cannot listen on {}: {e}", web.listen))?;
     tracing::info!(address = %web.listen, "listening");
-    serve(listener, AppState::new(store, web), shutdown_signal())
+    let state =
+        AppState::new(store, web).map_err(|e| format!("cannot set up the web client: {e}"))?;
+    serve(listener, state, shutdown_signal())
         .await
         .map_err(|e| format!("web server failed: {e}"))
 }

@@ -1,6 +1,8 @@
 //! The web server: the verification pages and `/healthz`.
 
+pub mod captcha;
 mod pages;
+mod submit;
 
 use std::future::Future;
 use std::sync::Arc;
@@ -8,7 +10,7 @@ use std::sync::Arc;
 use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
-use axum::routing::get;
+use axum::routing::{get, post};
 use tokio::net::TcpListener;
 
 use crate::config::WebSettings;
@@ -19,14 +21,16 @@ use crate::store::Store;
 pub struct AppState {
     pub store: Store,
     pub settings: Arc<WebSettings>,
+    pub http: reqwest::Client,
 }
 
 impl AppState {
-    pub fn new(store: Store, settings: WebSettings) -> Self {
-        Self {
+    pub fn new(store: Store, settings: WebSettings) -> Result<Self, reqwest::Error> {
+        Ok(Self {
             store,
             settings: Arc::new(settings),
-        }
+            http: captcha::client()?,
+        })
     }
 }
 
@@ -36,6 +40,8 @@ pub fn router(state: AppState) -> Router {
         .route("/", get(pages::hcaptcha_page))
         .route("/verify/index.php", get(pages::hcaptcha_page))
         .route("/verify/index_recaptcha.php", get(pages::recaptcha_page))
+        .route("/verify/verify.php", post(submit::hcaptcha))
+        .route("/verify/verify_recaptcha.php", post(submit::recaptcha))
         .route("/verify/xga.breathe.css", get(pages::stylesheet_breathe))
         .route("/verify/xga.nav.css", get(pages::stylesheet_nav))
         .route("/verify/xayrga.png", get(pages::logo))

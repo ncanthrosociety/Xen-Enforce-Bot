@@ -19,6 +19,7 @@ fn web_settings() -> WebSettings {
         hcaptcha: Captcha {
             sitekey: "test-sitekey".into(),
             secret: Secret::new("test-secret"),
+            verify_url: String::new(),
         },
         recaptcha: None,
     }
@@ -34,7 +35,7 @@ async fn start(store: Store) -> Running {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-    let state = AppState::new(store, web_settings());
+    let state = AppState::new(store, web_settings()).unwrap();
     let task = tokio::spawn(async move {
         serve(listener, state, async {
             let _ = stopped.await;

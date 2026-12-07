@@ -126,7 +126,12 @@ impl Settings {
 pub struct Captcha {
     pub sitekey: String,
     pub secret: Secret,
+    /// Where a token is checked. Only the tests change it.
+    pub verify_url: String,
 }
+
+pub const HCAPTCHA_VERIFY_URL: &str = "https://api.hcaptcha.com/siteverify";
+pub const RECAPTCHA_VERIFY_URL: &str = "https://www.google.com/recaptcha/api/siteverify";
 
 /// What `xeb serve` needs besides the database settings.
 #[derive(Debug, Clone)]
@@ -169,6 +174,8 @@ impl WebSettings {
             (Some(sitekey), Some(secret)) => Some(Captcha {
                 sitekey,
                 secret: Secret::new(secret),
+                verify_url: get("XEN_RECAPTCHA_VERIFY_URL")
+                    .unwrap_or_else(|| RECAPTCHA_VERIFY_URL.to_string()),
             }),
             _ => None,
         };
@@ -179,6 +186,8 @@ impl WebSettings {
                 hcaptcha: Captcha {
                     sitekey,
                     secret: Secret::new(secret),
+                    verify_url: get("XEN_HCAPTCHA_VERIFY_URL")
+                        .unwrap_or_else(|| HCAPTCHA_VERIFY_URL.to_string()),
                 },
                 recaptcha,
             }),

@@ -22,10 +22,12 @@ fn settings(with_recaptcha: bool) -> WebSettings {
         hcaptcha: Captcha {
             sitekey: SITEKEY.into(),
             secret: Secret::new("test-secret"),
+            verify_url: String::new(),
         },
         recaptcha: with_recaptcha.then(|| Captcha {
             sitekey: RECAPTCHA_SITEKEY.into(),
             secret: Secret::new("test-recaptcha-secret"),
+            verify_url: String::new(),
         }),
     }
 }
@@ -33,7 +35,7 @@ fn settings(with_recaptcha: bool) -> WebSettings {
 async fn start(store: &Store, with_recaptcha: bool) -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-    let state = AppState::new(store.clone(), settings(with_recaptcha));
+    let state = AppState::new(store.clone(), settings(with_recaptcha)).unwrap();
     tokio::spawn(serve(listener, state, std::future::pending()));
     addr
 }
