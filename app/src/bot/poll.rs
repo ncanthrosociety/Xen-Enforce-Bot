@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use super::BotError;
+use super::errors::{self, guard};
 use crate::settings::Groups;
 use crate::shutdown::Shutdown;
 use crate::store::{GroupId, GroupSettings};
@@ -159,13 +160,23 @@ async fn take<H: Handler>(
             }
         },
     };
-    handler
-        .handle(Incoming {
-            update_id,
-            message,
-            settings,
+    let group = message.chat.id;
+    let incoming = Incoming {
+        update_id,
+        message,
+        settings,
+    };
+    // Handlers are guarded one by one; this catches anything between them.
+    let handled = guard(|| {
+        Box::pin(async {
+            handler.handle(incoming).await;
+            Ok(())
         })
-        .await;
+    })
+    .await;
+    if let Err(failure) = handled {
+        errors::report(group, "handling an update", failure);
+    }
     true
 }
 

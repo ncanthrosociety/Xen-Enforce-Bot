@@ -1,8 +1,11 @@
 //! The bot: connecting to Telegram and receiving what it sends.
 
 pub mod commands;
+pub mod errors;
 mod poll;
 mod route;
+#[cfg(feature = "test-hooks")]
+pub mod test_hooks;
 
 use std::time::Duration;
 

@@ -7,6 +7,10 @@ description = "Telegram verification bot and its web pages"
 license = "MIT"
 publish = false
 
+[features]
+# Ways to fail on purpose, for tests. Never in the production image.
+test-hooks = []
+
 [dependencies]
 askama = "0.16.1"
 axum = { version = "0.8.9", default-features = false, features = ["tokio", "http1"] }

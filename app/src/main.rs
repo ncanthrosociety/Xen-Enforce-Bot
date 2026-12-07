@@ -3,6 +3,7 @@
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
+use xeb::bot::errors::install_panic_hook;
 use xeb::bot::{self, BotError, Hooks, Router, Services};
 use xeb::config::{BotSettings, Settings, WebSettings};
 use xeb::settings::Groups;
@@ -62,6 +63,7 @@ async fn serve_all() -> Result<(), String> {
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
         .init();
+    install_panic_hook();
     let settings = Settings::from_env().map_err(|e| e.to_string())?;
     // Everything missing is named at once.
     let (web, bot) = match (WebSettings::from_env(), BotSettings::from_env()) {
@@ -110,8 +112,7 @@ async fn serve_all() -> Result<(), String> {
     let mut bot = tokio::spawn(bot::run(
         client,
         groups,
-        // What the bot does arrives with the verification and moderation modules.
-        move |me| Router::new(Hooks::default(), services, me),
+        move |me| Router::new(hooks(), services, me),
         shutdown.clone(),
     ));
     // Whichever ends first, for whatever reason, the other is asked to stop and waited for.
@@ -134,6 +135,15 @@ async fn serve_all() -> Result<(), String> {
         Ok(served) => served.map_err(|e| format!("web server failed: {e}")),
         Err(_) => Err("the web server stopped unexpectedly".into()),
     }
+}
+
+/// What the bot does. The verification and moderation modules add theirs here.
+fn hooks() -> Hooks {
+    #[allow(unused_mut)]
+    let mut hooks = Hooks::default();
+    #[cfg(feature = "test-hooks")]
+    xeb::bot::test_hooks::add(&mut hooks);
+    hooks
 }
 
 /// Completes on Ctrl-C or SIGTERM (what `docker stop` sends).

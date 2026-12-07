@@ -30,7 +30,7 @@ SECRETS=(
     3f9a7c1e5b2d4086a1c7e9d3f5b82460 forced-link-9d8c7b6a5f4e3d2c1b0a
     reason-text-that-must-stay-private-6a2f
     web-link-8f3b6a1c9d2e4075 tok-3c8e1f7a5d9b2046
-    123456:test-bot-token-9f8e7d6c5b4a
+    123456:test-bot-token-9f8e7d6c5b4a private-words-3b9d1e7a
 )
 
 WORK="$(mktemp -d)"
@@ -68,7 +68,10 @@ in_rust '
     if [ -n "${FIX:-}" ]; then cargo fmt; fi
     cargo fmt --check
     cargo clippy --all-targets --locked -- -D warnings
+    cargo clippy --all-targets --locked --features test-hooks -- -D warnings
     cargo test --locked "$@"
+    # Again for the errors and panics, in a build that can be made to fail on purpose.
+    cargo test --locked --features test-hooks --test bot_errors "$@"
     # Files made as root inside the container belong to the caller outside.
     chown -R --reference=/app/Cargo.toml /app/Cargo.lock 2>/dev/null || true
 ' "$@" 2>&1 | tee -a "$WORK/logs/program.log"
@@ -208,6 +211,19 @@ fi
 for service in web nginx telegram; do
     "${COMPOSE[@]}" logs --no-log-prefix "$service" >"$WORK/logs/$service.log" 2>&1
 done
+
+# --- The production image can not be made to fail on purpose. ---
+if docker build -q -t xeb-production app >/dev/null 2>"$WORK/logs/production-build.log"; then
+    # grep ends with 1 when it finds nothing, which is what is wanted.
+    docker run --rm --entrypoint grep xeb-production -qa 'xetesterror' /usr/local/bin/xeb
+    case $? in
+        1) ;;
+        0) fail "the production image holds the test hooks" ;;
+        *) fail "could not look inside the production image" ;;
+    esac
+else
+    fail "the production image did not build"
+fi
 
 # --- Search every log for secrets and user data. ---
 "${COMPOSE[@]}" logs --no-log-prefix database >"$WORK/logs/database.log" 2>&1

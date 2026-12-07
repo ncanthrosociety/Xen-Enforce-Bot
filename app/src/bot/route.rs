@@ -14,6 +14,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use super::commands::{self, Invocation};
+use super::errors::{self, guard};
 use super::{Handler, Incoming};
 use crate::i18n::Translations;
 use crate::settings::Groups;
@@ -142,11 +143,20 @@ impl Router {
             if member.is_bot {
                 continue;
             }
+            // One line in the chat for a member, however many handlers fail for them.
+            let mut told = false;
             for handler in &self.hooks.joins {
-                match handler.joined(context, member).await {
+                match guard(|| handler.joined(context, member)).await {
                     Ok(Flow::Continue) => {}
                     Ok(Flow::Stop) => break,
-                    Err(error) => failed(context, handler.name(), &error),
+                    // The others still run, so the member is still challenged.
+                    Err(failure) => {
+                        let tag = errors::report(context.group(), handler.name(), failure);
+                        if !told {
+                            apologise(context, &tag).await;
+                            told = true;
+                        }
+                    }
                 }
             }
         }
@@ -179,8 +189,9 @@ impl Router {
         };
         match self.is_admin(context).await {
             Some(true) => {
-                if let Err(error) = command.run(context, &invocation).await {
-                    failed(context, command.name(), &error);
+                if let Err(failure) = guard(|| command.run(context, &invocation)).await {
+                    let tag = errors::report(context.group(), command.name(), failure);
+                    apologise(context, &tag).await;
                 }
             }
             Some(false) => {
@@ -218,18 +229,23 @@ impl Router {
         handlers: &[Box<dyn MessageHandler>],
     ) {
         for handler in handlers {
-            match handler.message(context).await {
+            match guard(|| handler.message(context)).await {
                 Ok(Flow::Continue) => {}
                 Ok(Flow::Stop) => break,
-                Err(error) => failed(context, handler.name(), &error),
+                // Logged only: replying to every failing message would flood the chat.
+                Err(failure) => {
+                    errors::report(context.group(), handler.name(), failure);
+                }
             }
         }
     }
 }
 
-/// A handler's failure never stops the others.
-fn failed(context: &Context<'_>, what: &str, _error: &HandlerError) {
-    tracing::warn!(group = %context.group(), what, "a handler failed");
+/// The short line the chat gets: the tag, and nothing about what went wrong.
+async fn apologise(context: &Context<'_>, tag: &str) {
+    context
+        .say(&context.text("basic/commands/commandError", &[tag]))
+        .await;
 }
 
 impl Handler for Router {

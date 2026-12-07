@@ -406,3 +406,50 @@ async fn a_handler_can_stop_those_after_it_and_a_failing_one_does_not() {
     );
     assert_eq!(bot.receive(person("hi")).await, ["stop message", "raw"]);
 }
+
+/// Panics when its member or message is handled.
+struct Explodes(Events);
+
+impl JoinHandler for Explodes {
+    fn name(&self) -> &'static str {
+        "explodes"
+    }
+    fn joined<'a>(&'a self, _: &'a Context<'a>, _: &'a User) -> Task<'a, Flow> {
+        self.0.lock().unwrap().push("explodes".into());
+        // Before there is even a task to run.
+        panic!("boom")
+    }
+}
+
+impl MessageHandler for Explodes {
+    fn name(&self) -> &'static str {
+        "explodes"
+    }
+    fn message<'a>(&'a self, _: &'a Context<'a>) -> Task<'a, Flow> {
+        Box::pin(async move {
+            tokio::task::yield_now().await;
+            self.0.lock().unwrap().push("explodes".into());
+            panic!("boom")
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_panic_in_one_handler_leaves_the_others_to_run() {
+    let events = Events::default();
+    let mut hooks = Hooks::default();
+    hooks.on_join(Explodes(events.clone()));
+    hooks.on_join(record(&events, "join"));
+    hooks.on_message(Explodes(events.clone()));
+    hooks.on_message(record(&events, "message"));
+    let bot = Bot::with(hooks, events).await;
+    assert_eq!(
+        bot.receive(adding(person(""), &[("Bob", 7, false)])).await,
+        ["explodes", "join Bob"]
+    );
+    let sent = bot.sent();
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert!(sent[0].starts_with("I ran into an error"), "{sent:?}");
+    assert_eq!(bot.receive(person("hi")).await, ["explodes", "message"]);
+    assert!(bot.sent().is_empty());
+}
