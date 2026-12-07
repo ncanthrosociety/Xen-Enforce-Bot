@@ -195,3 +195,43 @@ impl WebSettings {
         }
     }
 }
+
+/// What the bot needs. The names are the ones the old bot used.
+#[derive(Debug, Clone)]
+pub struct BotSettings {
+    pub token: Secret,
+    /// Another Telegram server, for tests.
+    pub api_base: Option<String>,
+    /// The verification link, with `%s` where the link ID goes.
+    pub endpoint: String,
+}
+
+impl BotSettings {
+    pub fn from_env() -> Result<Self, ConfigError> {
+        Self::from_lookup(|name| std::env::var(name).ok())
+    }
+
+    pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
+        let get = |name: &str| lookup(name).filter(|v| !v.is_empty());
+        match (get("TGAPIKey"), get("APIEndpoint")) {
+            (Some(token), Some(endpoint)) => Ok(BotSettings {
+                token: Secret::new(token),
+                api_base: get("TGAPIBase"),
+                endpoint,
+            }),
+            (token, endpoint) => {
+                let missing = [
+                    ("TGAPIKey", token.is_none()),
+                    ("APIEndpoint", endpoint.is_none()),
+                ];
+                Err(ConfigError(
+                    missing
+                        .into_iter()
+                        .filter(|(_, absent)| *absent)
+                        .map(|(name, _)| Problem::Missing(name))
+                        .collect(),
+                ))
+            }
+        }
+    }
+}

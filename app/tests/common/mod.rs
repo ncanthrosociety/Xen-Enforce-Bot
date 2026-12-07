@@ -305,3 +305,46 @@ pub async fn fake_service(reply: Reply) -> (String, std::sync::Arc<std::sync::Mu
     tokio::spawn(async move { axum::serve(listener, app).await });
     (url, received)
 }
+
+pub const BOT_TOKEN: &str = "123456:test-bot-token-9f8e7d6c5b4a";
+
+/// The environment `xeb serve` needs for a test database. Telegram is a port nothing
+/// listens on unless the test replaces `TGAPIBase`.
+pub fn program_env(settings: &Settings, listen: &str) -> Vec<(&'static str, String)> {
+    let db = &settings.database;
+    vec![
+        ("POSTGRES_HOST", db.host.clone()),
+        ("POSTGRES_PORT", db.port.to_string()),
+        ("POSTGRES_DB", db.name.clone()),
+        ("XEB_DB_USER", db.user.clone()),
+        ("XEB_DB_PASSWORD", db.password.expose().to_string()),
+        (
+            "XEB_ENCRYPTION_KEY",
+            settings.encryption_key.expose().to_string(),
+        ),
+        ("XEB_HASH_KEY", settings.hash_key.expose().to_string()),
+        ("XEN_HCAPTCHA_SITEKEY", "test-sitekey".to_string()),
+        ("XEN_HCAPTCHA_SECRET", "test-secret".to_string()),
+        ("XEB_LISTEN", listen.to_string()),
+        ("TGAPIKey", BOT_TOKEN.to_string()),
+        ("TGAPIBase", "http://127.0.0.1:9".to_string()),
+        (
+            "APIEndpoint",
+            "https://verify.example.org/?actid=%s".to_string(),
+        ),
+    ]
+}
+
+pub fn run_migrate(settings: &Settings) {
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_xeb"));
+    command.arg("migrate").env_clear();
+    for (name, value) in program_env(settings, "127.0.0.1:0") {
+        command.env(name, value);
+    }
+    assert!(command.output().expect("run migrate").status.success());
+}
+
+pub fn free_address() -> String {
+    let socket = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    socket.local_addr().expect("address").to_string()
+}

@@ -3,8 +3,11 @@
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use xeb::config::{Settings, WebSettings};
+use xeb::bot::{self, BotError};
+use xeb::config::{BotSettings, Settings, WebSettings};
+use xeb::shutdown::Shutdown;
 use xeb::store::{KeyInit, Store};
+use xeb::telegram::Client;
 use xeb::web::{AppState, serve};
 
 #[derive(Parser)]
@@ -30,7 +33,7 @@ async fn main() -> ExitCode {
     let outcome = match cli.command {
         Command::Migrate => migrate().await,
         Command::Check => check().await,
-        Command::Serve => serve_web().await,
+        Command::Serve => serve_all().await,
     };
     match outcome {
         Ok(()) => ExitCode::SUCCESS,
@@ -53,23 +56,71 @@ async fn migrate() -> Result<(), String> {
     Ok(())
 }
 
-async fn serve_web() -> Result<(), String> {
+/// The web pages and the bot together. The pages never wait for Telegram.
+async fn serve_all() -> Result<(), String> {
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
         .init();
     let settings = Settings::from_env().map_err(|e| e.to_string())?;
-    let web = WebSettings::from_env().map_err(|e| e.to_string())?;
+    // Everything missing is named at once.
+    let (web, bot) = match (WebSettings::from_env(), BotSettings::from_env()) {
+        (Ok(web), Ok(bot)) => (web, bot),
+        (web, bot) => {
+            let problems: Vec<String> = [web.err(), bot.err()]
+                .into_iter()
+                .flatten()
+                .map(|e| e.to_string())
+                .collect();
+            return Err(problems.join("\n"));
+        }
+    };
     let store = Store::connect(&settings).await.map_err(|e| e.to_string())?;
     store.require_keys().await.map_err(|e| e.to_string())?;
+    if bot.api_base.is_some() {
+        tracing::info!("using a non-default Telegram server");
+    }
+    let client = Client::new(bot.api_base.as_deref(), bot.token)
+        .map_err(|e| format!("cannot set up the Telegram client: {e}"))?;
     let listener = tokio::net::TcpListener::bind(web.listen)
         .await
         .map_err(|e| format!("cannot listen on {}: {e}", web.listen))?;
     tracing::info!(address = %web.listen, "listening");
     let state =
         AppState::new(store, web).map_err(|e| format!("cannot set up the web client: {e}"))?;
-    serve(listener, state, shutdown_signal())
-        .await
-        .map_err(|e| format!("web server failed: {e}"))
+
+    let shutdown = Shutdown::default();
+    tokio::spawn({
+        let shutdown = shutdown.clone();
+        async move {
+            shutdown_signal().await;
+            shutdown.request();
+        }
+    });
+    let mut pages = tokio::spawn({
+        let shutdown = shutdown.clone();
+        serve(listener, state, async move { shutdown.wait().await })
+    });
+    let mut bot = tokio::spawn(bot::run(client, shutdown.clone()));
+    // Whichever ends first, for whatever reason, the other is asked to stop and waited for.
+    let (pages, bot) = tokio::select! {
+        ended = &mut pages => {
+            shutdown.request();
+            (ended, bot.await)
+        }
+        ended = &mut bot => {
+            shutdown.request();
+            (pages.await, ended)
+        }
+    };
+    match bot {
+        Ok(Ok(())) => {}
+        Ok(Err(error @ BotError::TokenRejected)) => return Err(error.to_string()),
+        Err(_) => return Err("the bot stopped unexpectedly".into()),
+    }
+    match pages {
+        Ok(served) => served.map_err(|e| format!("web server failed: {e}")),
+        Err(_) => Err("the web server stopped unexpectedly".into()),
+    }
 }
 
 /// Completes on Ctrl-C or SIGTERM (what `docker stop` sends).

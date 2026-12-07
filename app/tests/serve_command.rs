@@ -5,40 +5,7 @@ mod common;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use common::{get, new_database};
-
-fn env_for(settings: &xeb::config::Settings, listen: &str) -> Vec<(&'static str, String)> {
-    let db = &settings.database;
-    vec![
-        ("POSTGRES_HOST", db.host.clone()),
-        ("POSTGRES_PORT", db.port.to_string()),
-        ("POSTGRES_DB", db.name.clone()),
-        ("XEB_DB_USER", db.user.clone()),
-        ("XEB_DB_PASSWORD", db.password.expose().to_string()),
-        (
-            "XEB_ENCRYPTION_KEY",
-            settings.encryption_key.expose().to_string(),
-        ),
-        ("XEB_HASH_KEY", settings.hash_key.expose().to_string()),
-        ("XEN_HCAPTCHA_SITEKEY", "test-sitekey".to_string()),
-        ("XEN_HCAPTCHA_SECRET", "test-secret".to_string()),
-        ("XEB_LISTEN", listen.to_string()),
-    ]
-}
-
-fn run_migrate(settings: &xeb::config::Settings) {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_xeb"));
-    command.arg("migrate").env_clear();
-    for (name, value) in env_for(settings, "127.0.0.1:0") {
-        command.env(name, value);
-    }
-    assert!(command.output().unwrap().status.success());
-}
-
-fn free_address() -> String {
-    let socket = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    socket.local_addr().unwrap().to_string()
-}
+use common::{free_address, get, new_database, program_env as env_for, run_migrate};
 
 #[tokio::test]
 async fn serve_answers_healthz_and_stops_on_sigterm() {
