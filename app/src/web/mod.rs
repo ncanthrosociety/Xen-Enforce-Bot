@@ -1,5 +1,6 @@
 //! The web server: the verification pages and `/healthz`.
 
+mod address;
 pub mod captcha;
 mod pages;
 mod submit;

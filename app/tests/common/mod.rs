@@ -158,7 +158,7 @@ pub fn assert_none_in(dump: &str, values: &[String]) {
 }
 
 /// One plain HTTP/1.1 GET to a running server: (status, body).
-pub async fn get(addr: std::net::SocketAddr, path: &str) -> (u16, String) {
+pub async fn get(addr: impl tokio::net::ToSocketAddrs, path: &str) -> (u16, String) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let mut stream = tokio::net::TcpStream::connect(addr).await.expect("connect");
     let request = format!("GET {path} HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n");
@@ -192,7 +192,7 @@ impl Response {
 }
 
 /// Like [`get`], keeping the headers.
-pub async fn get_full(addr: std::net::SocketAddr, path: &str) -> Response {
+pub async fn get_full(addr: impl tokio::net::ToSocketAddrs, path: &str) -> Response {
     exchange(
         addr,
         format!("GET {path} HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n"),
@@ -201,11 +201,25 @@ pub async fn get_full(addr: std::net::SocketAddr, path: &str) -> Response {
 }
 
 /// One form submission; `body` is sent exactly as given.
-pub async fn post_form(addr: std::net::SocketAddr, path: &str, body: &str) -> Response {
+pub async fn post_form(addr: impl tokio::net::ToSocketAddrs, path: &str, body: &str) -> Response {
+    post_form_with(addr, path, body, &[]).await
+}
+
+/// Like [`post_form`], with extra header lines sent exactly as given.
+pub async fn post_form_with(
+    addr: impl tokio::net::ToSocketAddrs,
+    path: &str,
+    body: &str,
+    headers: &[(&str, &str)],
+) -> Response {
+    let extra: String = headers
+        .iter()
+        .map(|(n, v)| format!("{n}: {v}\r\n"))
+        .collect();
     exchange(
         addr,
         format!(
-            "POST {path} HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\
+            "POST {path} HTTP/1.1\r\nHost: test\r\nConnection: close\r\n{extra}\
              Content-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\n\r\n{body}",
             body.len()
         ),
@@ -213,7 +227,7 @@ pub async fn post_form(addr: std::net::SocketAddr, path: &str, body: &str) -> Re
     .await
 }
 
-async fn exchange(addr: std::net::SocketAddr, request: String) -> Response {
+async fn exchange(addr: impl tokio::net::ToSocketAddrs, request: String) -> Response {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let mut stream = tokio::net::TcpStream::connect(addr).await.expect("connect");
     stream.write_all(request.as_bytes()).await.expect("send");
@@ -236,4 +250,53 @@ async fn exchange(addr: std::net::SocketAddr, request: String) -> Response {
         headers,
         body: body.to_string(),
     }
+}
+
+/// What a fake CAPTCHA service answers with.
+#[derive(Clone)]
+pub enum Reply {
+    Json(&'static str),
+    Status(axum::http::StatusCode),
+    Hang,
+}
+
+#[derive(Clone)]
+struct Fake {
+    reply: Reply,
+    received: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+}
+
+async fn answer(
+    axum::extract::State(fake): axum::extract::State<Fake>,
+    body: axum::body::Bytes,
+) -> (axum::http::StatusCode, String) {
+    use axum::http::StatusCode;
+    fake.received
+        .lock()
+        .unwrap()
+        .push(String::from_utf8_lossy(&body).to_string());
+    match fake.reply {
+        Reply::Json(text) => (StatusCode::OK, text.to_string()),
+        Reply::Status(status) => (status, "no".to_string()),
+        Reply::Hang => {
+            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+            (StatusCode::OK, r#"{"success":true}"#.to_string())
+        }
+    }
+}
+
+/// A fake CAPTCHA service on a local port: its address, and the form bodies it has been sent.
+pub async fn fake_service(reply: Reply) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    let received = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let fake = Fake {
+        reply,
+        received: received.clone(),
+    };
+    let app = axum::Router::new()
+        .route("/siteverify", axum::routing::post(answer))
+        .with_state(fake);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/siteverify", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    (url, received)
 }

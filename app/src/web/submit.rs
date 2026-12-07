@@ -5,8 +5,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::body::Bytes;
 use axum::extract::State;
+use axum::http::HeaderMap;
 use axum::response::{Redirect, Response};
 
+use super::address::visitor_address;
 use super::pages::{Provider, no_store, parse_pairs, single_value, unavailable};
 use super::{AppState, captcha};
 
@@ -25,7 +27,12 @@ fn now() -> i64 {
         .unwrap_or(0)
 }
 
-async fn submit(state: &AppState, provider: Provider, body: &Bytes) -> Response {
+async fn submit(
+    state: &AppState,
+    provider: Provider,
+    headers: &HeaderMap,
+    body: &Bytes,
+) -> Response {
     let (page, token_field, captcha_settings) = match provider {
         Provider::HCaptcha => (
             "index.php",
@@ -55,6 +62,10 @@ async fn submit(state: &AppState, provider: Provider, body: &Bytes) -> Response 
         // Rejects tokens that were issued for some other site.
         fields.push(("sitekey", settings.sitekey.as_str()));
     }
+    let address = visitor_address(headers).map(|a| a.to_string());
+    if let Some(address) = &address {
+        fields.push(("remoteip", address.as_str()));
+    }
     if !captcha::accepts(&state.http, &settings.verify_url, &fields).await {
         return back(page, &actid, "failed");
     }
@@ -68,10 +79,10 @@ async fn submit(state: &AppState, provider: Provider, body: &Bytes) -> Response 
     }
 }
 
-pub async fn hcaptcha(State(state): State<AppState>, body: Bytes) -> Response {
-    submit(&state, Provider::HCaptcha, &body).await
+pub async fn hcaptcha(State(state): State<AppState>, headers: HeaderMap, body: Bytes) -> Response {
+    submit(&state, Provider::HCaptcha, &headers, &body).await
 }
 
-pub async fn recaptcha(State(state): State<AppState>, body: Bytes) -> Response {
-    submit(&state, Provider::ReCaptcha, &body).await
+pub async fn recaptcha(State(state): State<AppState>, headers: HeaderMap, body: Bytes) -> Response {
+    submit(&state, Provider::ReCaptcha, &headers, &body).await
 }

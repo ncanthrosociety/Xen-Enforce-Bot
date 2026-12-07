@@ -37,6 +37,20 @@ services:
       timeout: 3s
       retries: 90
 
+  # nginx in front of the program, which the address test runs in the test container
+  # (network alias `program`). One trusts every connecting address as its proxy, the other
+  # trusts only an address nobody here has.
+  nginx-trusting:
+    image: nginx:1.29-alpine
+    profiles: [edge]
+    environment: {TRUSTED_PROXY_CIDR: 0.0.0.0/0, UPSTREAM: "program:8080"}
+    volumes: ["../infrastructure/nginx/app.conf:/etc/nginx/templates/default.conf.template:ro"]
+  nginx-untrusting:
+    image: nginx:1.29-alpine
+    profiles: [edge]
+    environment: {TRUSTED_PROXY_CIDR: 192.0.2.0/24, UPSTREAM: "program:8080"}
+    volumes: ["../infrastructure/nginx/app.conf:/etc/nginx/templates/default.conf.template:ro"]
+
 networks:
   default:
     name: xeb-rust-test

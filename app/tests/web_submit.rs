@@ -7,12 +7,11 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use axum::Router;
-use axum::body::Bytes;
-use axum::extract::State;
 use axum::http::StatusCode;
-use axum::routing::post;
-use common::{Response, get_full, migrated_store_and_settings, post_form, raw_pool};
+use common::{
+    Reply, Response, fake_service, get_full, migrated_store_and_settings, post_form,
+    post_form_with, raw_pool,
+};
 use tokio::net::TcpListener;
 use xeb::config::{Captcha, Settings, WebSettings};
 use xeb::crypto::Secret;
@@ -27,50 +26,6 @@ const SECRET: &str = "test-hcaptcha-secret";
 const RECAPTCHA_SECRET: &str = "test-recaptcha-secret";
 /// Characters that would break a form if they were not encoded.
 const TOKEN: &str = "tok&en=with+odd %chars&secret=evil";
-
-#[derive(Clone)]
-enum Reply {
-    Json(&'static str),
-    Status(StatusCode),
-    Hang,
-}
-
-#[derive(Clone)]
-struct Fake {
-    reply: Reply,
-    received: Arc<Mutex<Vec<String>>>,
-}
-
-async fn answer(State(fake): State<Fake>, body: Bytes) -> (StatusCode, String) {
-    fake.received
-        .lock()
-        .unwrap()
-        .push(String::from_utf8_lossy(&body).to_string());
-    match fake.reply {
-        Reply::Json(text) => (StatusCode::OK, text.to_string()),
-        Reply::Status(status) => (status, "no".to_string()),
-        Reply::Hang => {
-            tokio::time::sleep(Duration::from_secs(60)).await;
-            (StatusCode::OK, r#"{"success":true}"#.to_string())
-        }
-    }
-}
-
-/// A fake CAPTCHA service: its address, and what it has been sent so far.
-async fn fake_service(reply: Reply) -> (String, Arc<Mutex<Vec<String>>>) {
-    let received = Arc::new(Mutex::new(Vec::new()));
-    let fake = Fake {
-        reply,
-        received: received.clone(),
-    };
-    let app = Router::new()
-        .route("/siteverify", post(answer))
-        .with_state(fake);
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}/siteverify", listener.local_addr().unwrap());
-    tokio::spawn(async move { axum::serve(listener, app).await });
-    (url, received)
-}
 
 struct Harness {
     store: Store,
@@ -441,4 +396,63 @@ async fn a_garbled_body_is_treated_as_no_token() {
     let r = post_form(h.addr, "/verify/verify.php", "%ff%fe=%ff&&&=").await;
     assert_eq!(r.status, 303);
     assert!(r.header("location").unwrap().contains("status=no-token"));
+}
+
+async fn remoteip_sent_with(headers: &[(&str, &str)]) -> Option<String> {
+    let h = harness(YES).await;
+    let body = format!("actid={}&h-captcha-response=tok", encoded(LINK));
+    post_form_with(h.addr, "/verify/verify.php", &body, headers).await;
+    let sent = h.sent.lock().unwrap().clone();
+    assert_eq!(sent.len(), 1);
+    pairs(&sent[0])
+        .into_iter()
+        .find(|(n, _)| n == "remoteip")
+        .map(|(_, v)| v)
+}
+
+#[tokio::test]
+async fn a_valid_address_from_the_proxy_header_is_passed_on() {
+    for address in ["203.0.113.9", "2001:db8::7", "::ffff:203.0.113.9"] {
+        assert_eq!(
+            remoteip_sent_with(&[("X-Real-IP", address)])
+                .await
+                .as_deref(),
+            Some(
+                address
+                    .parse::<std::net::IpAddr>()
+                    .unwrap()
+                    .to_string()
+                    .as_str()
+            )
+        );
+    }
+}
+
+#[tokio::test]
+async fn anything_but_one_plain_address_leaves_the_address_out() {
+    assert_eq!(remoteip_sent_with(&[]).await, None);
+    for bad in [
+        "",
+        "not an address",
+        "203.0.113.9, 198.51.100.1",
+        "203.0.113.9&sitekey=other",
+        "203.0.113.9:80",
+        " 203.0.113.9 x",
+        "203.0.113.999",
+    ] {
+        assert_eq!(
+            remoteip_sent_with(&[("X-Real-IP", bad)]).await,
+            None,
+            "{bad:?}"
+        );
+    }
+    assert_eq!(
+        remoteip_sent_with(&[("X-Real-IP", "203.0.113.9"), ("X-Real-IP", "198.51.100.1")]).await,
+        None
+    );
+    // Other headers are not the proxy's word.
+    assert_eq!(
+        remoteip_sent_with(&[("X-Forwarded-For", "203.0.113.9")]).await,
+        None
+    );
 }

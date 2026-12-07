@@ -10,7 +10,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 
 IMAGE="rust:$(sed -n 's/^channel = "\(.*\)"/\1/p' app/rust-toolchain.toml)-slim"
-COMPOSE=(docker compose -f tests/compose.rust.yaml)
+COMPOSE=(docker compose -f tests/compose.rust.yaml --profile edge)
 NETWORK=xeb-rust-test
 status=0
 fail() { echo "FAIL: $*" >&2; status=1; }
@@ -96,6 +96,25 @@ else
     fail "the outage test never became ready"
 fi
 wait "$OUTAGE" || { fail "the outage test"; tail -n 25 "$WORK/logs/outage.log" >&2; }
+
+# --- The visitor's address through real nginx. ---
+# The test runs the program in the test container (alias `program`); nginx starts once it is up.
+docker run --rm --network "$NETWORK" --network-alias program \
+    -v "$PWD/app:/app" -v xeb-cargo:/usr/local/cargo/registry -v xeb-rustup:/usr/local/rustup \
+    -v xeb-target:/app/target -v "$WORK/signals:/signals" \
+    -e SIGNAL_DIR=/signals -e TEST_DB_HOST=database -e TEST_DB_PORT=5432 \
+    -e TEST_ADMIN_USER="$XEB_TEST_ADMIN_USER" -e TEST_ADMIN_PASSWORD="$XEB_TEST_ADMIN_PASSWORD" \
+    -e XEB_DB_USER="$XEB_TEST_APP_USER" -e XEB_DB_PASSWORD="$XEB_TEST_APP_PASSWORD" \
+    -e XEB_NGINX_TRUSTING=nginx-trusting:80 -e XEB_NGINX_UNTRUSTING=nginx-untrusting:80 \
+    -w /app "$IMAGE" cargo test --locked --test web_address -- --ignored --nocapture \
+    >"$WORK/logs/address.log" 2>&1 &
+ADDRESS=$!
+if wait_for_file "$WORK/signals/address-ready"; then
+    "${COMPOSE[@]}" up -d nginx-trusting nginx-untrusting >/dev/null 2>&1
+    touch "$WORK/signals/address-nginx-up"
+fi
+wait "$ADDRESS" || { fail "the address test"; tail -n 25 "$WORK/logs/address.log" >&2; }
+"${COMPOSE[@]}" logs --no-log-prefix nginx-trusting nginx-untrusting >"$WORK/logs/nginx.log" 2>&1
 
 # --- Search every log for secrets and user data. ---
 "${COMPOSE[@]}" logs --no-log-prefix database >"$WORK/logs/database.log" 2>&1
