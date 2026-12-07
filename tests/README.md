@@ -47,3 +47,21 @@ A target lists the scenario files it can run (`RUNNABLE`); the rest are reported
 and an operation a target cannot do yet raises `Pending`. Pending is not a pass: the final
 line counts passed, failed and pending separately. `scenarios/data.py` holds storage
 behaviour every target must have and runs on both.
+
+## The Rust program's web pages
+
+`TARGET=rust ./tests/run.sh web` runs the web scenarios through real nginx against the Rust
+program and a fake CAPTCHA service (`compose.rust.control.yaml` publishes the fake's control
+port for the runner only). `./tests/rust.sh` also sends a link and tokens through nginx during
+failures, and searches every log, nginx's included, for them.
+
+`./tests/browser-check.sh` starts the same stack with the real hCaptcha keys from `.env`
+(only `DOMAIN` and the two hCaptcha values are read; nothing is printed) so a person can try
+the page in a real browser; `./tests/browser-check.sh stop` removes it.
+
+Confirmed in a real browser with real hCaptcha keys (2026-12-07): the widget appears, the
+Verify button is disabled until the CAPTCHA is solved and clickable after, and a verification
+shows "Successfully verified", the record becoming verified. Not yet compared: the old and
+new page side by side, and the "already activated" page by eye (both covered by tests).
+Waiting for `cutover`: the external `nginx-proxy`'s header and address range, and a visit
+with the production domain over HTTPS.

@@ -83,11 +83,11 @@ services:
     environment:
       <<: *program-environment
       XEB_LISTEN: 0.0.0.0:8080
-      XEN_HCAPTCHA_SITEKEY: test-sitekey
-      XEN_HCAPTCHA_SECRET: test-secret
+      XEN_HCAPTCHA_SITEKEY: ${TEST_HCAPTCHA_SITEKEY:-test-sitekey}
+      XEN_HCAPTCHA_SECRET: ${TEST_HCAPTCHA_SECRET:-test-secret}
       XEN_RECAPTCHA_SITEKEY: ${TEST_RECAPTCHA_SITEKEY-test-sitekey}
       XEN_RECAPTCHA_SECRET: ${TEST_RECAPTCHA_SECRET-test-secret}
-      XEN_HCAPTCHA_VERIFY_URL: ${TEST_CAPTCHA_BASE:-http://telegram:8081/captcha}/hcaptcha
+      XEN_HCAPTCHA_VERIFY_URL: ${TEST_HCAPTCHA_VERIFY_URL:-${TEST_CAPTCHA_BASE:-http://telegram:8081/captcha}/hcaptcha}
       XEN_RECAPTCHA_VERIFY_URL: ${TEST_CAPTCHA_BASE:-http://telegram:8081/captcha}/recaptcha
     depends_on:
       migrate: {condition: service_completed_successfully}
