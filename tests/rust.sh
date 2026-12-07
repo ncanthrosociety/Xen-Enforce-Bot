@@ -29,6 +29,7 @@ SECRETS=(
     21520579 777777001 4242424242
     3f9a7c1e5b2d4086a1c7e9d3f5b82460 forced-link-9d8c7b6a5f4e3d2c1b0a
     reason-text-that-must-stay-private-6a2f
+    web-link-8f3b6a1c9d2e4075 tok-3c8e1f7a5d9b2046
 )
 
 WORK="$(mktemp -d)"
@@ -151,6 +152,53 @@ PY
     if grep -nE '^\s*(root|alias|fastcgi_pass|index)\b' infrastructure/nginx/app.conf; then
         fail "app.conf serves files or runs PHP"
     fi
+    # --- Requests that carry a link ID and a token, through every kind of failure. ---
+    LINK=web-link-8f3b6a1c9d2e4075 TOKEN=tok-3c8e1f7a5d9b2046
+    "${COMPOSE[@]}" exec -T database psql -q -U "$XEB_TEST_ADMIN_USER" -d xeb -v ON_ERROR_STOP=1 \
+        -v ek=test-only-encryption-key-0123456789abcdef -v hk=test-only-hash-key-0123456789abcdefghijkl \
+        -v link="$LINK" >/dev/null <<'SQL' || fail "seeding the link"
+INSERT INTO verify (user_hash, user_enc, group_id, challenge_hash, created_at, expires_at)
+VALUES (hmac('777777001', :'hk', 'sha256'),
+        pgp_sym_encrypt('777777001', :'ek', 'cipher-algo=aes256, s2k-mode=1'), -1009999,
+        hmac(:'link', :'hk', 'sha256'), extract(epoch from now())::bigint, 2000000000);
+SQL
+    probe() {
+        docker run --rm --network "$NETWORK" -v "$PWD/tests/web_probe.py:/probe.py:ro" python:3-alpine \
+            python -I /probe.py "$@"
+    }
+    expect() {   # expect <wanted status> <what> <probe arguments>
+        local wanted="$1" what="$2"; shift 2
+        local got; got="$(probe "$@")"
+        [ "$(head -n1 <<<"$got")" = "$wanted" ] || fail "$what: wanted $wanted, got $(tr '\n' ' ' <<<"$got")"
+        ! grep -q '^LEAK:' <<<"$got" || fail "$what shows internals: $(grep '^LEAK:' <<<"$got" | tr '\n' ' ')"
+    }
+    form="actid=$LINK&h-captcha-response=$TOKEN"
+    expect 200 "the page for the link" GET "/verify/index.php?actid=$LINK"
+    expect 200 "a refused token" POST /verify/verify.php "$form"
+    expect 200 "a good token" POST /verify/verify.php "actid=$LINK&h-captcha-response=good-token"
+    # Oversized and malformed requests are refused, whatever they carry.
+    expect 413 "an oversized body" POST "/verify/verify.php?actid=$LINK" @3000000
+    expect 414 "an oversized address" GET "/verify/index.php?actid=$LINK&x=$(head -c 20000 /dev/zero | tr '\0' a)"
+    expect 200 "a malformed escape" GET "/verify/index.php?actid=%zz%ff%fe$LINK"
+    expect 200 "an escaped NUL" GET "/verify/index.php?actid=$LINK%00"
+    expect 200 "after those" GET /healthz
+    # The program stopped: nginx answers, and what it logs must not hold the link or token.
+    "${COMPOSE[@]}" stop web >/dev/null 2>&1
+    expect 502 "the page with the program stopped" GET "/verify/index.php?actid=$LINK"
+    expect 502 "a submission with the program stopped" POST /verify/verify.php "$form"
+    "${COMPOSE[@]}" start web >/dev/null 2>&1
+    for _ in $(seq 1 30); do [ "$(probe GET /healthz | head -n1)" = 200 ] && break; sleep 1; done
+    expect 200 "the program started again" GET /healthz
+    # The database stopped: the program stays up, says so, and recovers.
+    "${COMPOSE[@]}" stop database >/dev/null 2>&1
+    expect 503 "/healthz with the database stopped" GET /healthz
+    expect 503 "the page with the database stopped" GET "/verify/index.php?actid=$LINK"
+    expect 503 "a submission with the database stopped" POST /verify/verify.php "actid=$LINK&h-captcha-response=good-token"
+    "${COMPOSE[@]}" start database >/dev/null 2>&1; "${COMPOSE[@]}" up -d --wait database >/dev/null 2>&1
+    recovered=
+    for _ in $(seq 1 60); do [ "$(probe GET /healthz | head -n1)" = 200 ] && recovered=1 && break; sleep 1; done
+    [ -n "$recovered" ] || fail "/healthz did not recover after the database came back"
+    expect 200 "the page after recovery" GET "/verify/index.php?actid=$LINK"
     docker run --rm --entrypoint ls xeb-parity /etc/ssl/certs/ca-certificates.crt >/dev/null \
         || fail "the program's image has no trusted certificates"
 else
@@ -169,6 +217,8 @@ echo "log search: $lines database log lines, $errors of them errors; $(wc -l <"$
 for secret in "${SECRETS[@]}"; do
     if grep -rqF -- "$secret" "$WORK/logs"; then
         fail "a secret or user value appears in a log: $secret (in $(grep -rlF -- "$secret" "$WORK/logs" | xargs -n1 basename | tr '\n' ' '))"
+        # Show where, with the value itself hidden.
+        grep -rhF -- "$secret" "$WORK/logs" | head -n 3 | sed "s|$secret|<value>|g" | cut -c1-300 >&2
     fi
 done
 [ "$status" -eq 0 ] && echo "no key, password, user ID, link ID or ban reason appears in any log"
