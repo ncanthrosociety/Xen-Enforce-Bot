@@ -2695,6 +2695,7 @@ dependencies = [
  "form_urlencoded",
  "rcgen",
  "reqwest",
+ "serde",
  "serde_json",
  "sqlx",
  "thiserror",

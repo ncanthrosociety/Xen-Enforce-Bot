@@ -4,6 +4,8 @@
 //! that address, and whatever text comes back is scrubbed of the token.
 
 mod error;
+mod methods;
+mod types;
 
 use std::fmt;
 use std::time::Duration;
@@ -11,6 +13,8 @@ use std::time::Duration;
 use serde_json::Value;
 
 pub use error::TelegramError;
+pub use methods::{Ban, ParseMode, Permissions};
+pub use types::{Chat, ChatMember, Message, Update, User};
 
 use crate::crypto::Secret;
 
