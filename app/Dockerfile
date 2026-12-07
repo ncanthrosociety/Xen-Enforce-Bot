@@ -12,6 +12,7 @@ COPY src ./src
 COPY migrations ./migrations
 COPY templates ./templates
 COPY assets ./assets
+COPY languages ./languages
 # The copied files keep their old timestamps; touching makes cargo rebuild the real program.
 RUN touch src/main.rs && cargo build --release --locked
 

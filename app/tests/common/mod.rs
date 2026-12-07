@@ -38,8 +38,13 @@ pub async fn admin_connection() -> sqlx::PgConnection {
 
 /// Creates a new empty database and returns settings that point at it.
 pub async fn new_database() -> Settings {
+    // The time as well as the process ID: test containers can be given the same ID.
+    let started = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("a clock")
+        .as_nanos();
     let name = format!(
-        "xeb_test_{}_{}",
+        "xeb_test_{}_{started}_{}",
         std::process::id(),
         NEXT.fetch_add(1, Ordering::SeqCst)
     );

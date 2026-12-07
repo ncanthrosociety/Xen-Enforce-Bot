@@ -2,6 +2,7 @@
 
 pub mod config;
 pub mod crypto;
+pub mod i18n;
 pub mod store;
 pub mod telegram;
 pub mod web;
