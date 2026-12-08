@@ -63,6 +63,16 @@ macro_rules! columns {
 }
 
 impl Store {
+    /// A new link ID: 16 random bytes from the database's secure generator, as hexadecimal,
+    /// so unguessable and safe in an address as it is.
+    pub async fn new_link_id(&self) -> Result<String, StoreError> {
+        Ok(
+            sqlx::query_scalar("SELECT encode(gen_random_bytes(16), 'hex')")
+                .fetch_one(&self.pool)
+                .await?,
+        )
+    }
+
     /// Starts a challenge. An earlier record for the same member in the same group is replaced.
     /// Returns the new record's id.
     pub async fn create_verification(&self, new: &NewVerification<'_>) -> Result<i64, StoreError> {

@@ -60,40 +60,18 @@ _VERIFICATION = (
     "test_setmessage_without_text",
     "test_commands_addressed_to_this_bot",
     "test_command_addressed_in_another_letter_case",
-    # join_filters.py
-    "test_join_no_filters_means_only_a_challenge",
     # polling.py
     "test_non_admin_cannot_change_settings",
-    "test_join_during_a_database_outage",
     # robustness.py
-    "test_join_first_from_new_group",
     "test_setmessage_first_from_new_group",
     "test_bot_keeps_working_after_an_error",
-    "test_settings_that_cannot_be_created_skip_the_update",
-    "test_bot_survives_a_database_outage",
-    "test_update_that_kills_the_bot_is_not_redelivered",
     # settings.py
     "test_cyrillic_and_emoji_round_trip",
     "test_accented_message_is_stored_correctly",
-    "test_existing_accented_message_reads_the_same",
-    "test_settings_new_group_defaults",
-    "test_settings_welcome_placeholders",
-    "test_settings_welcome_uses_the_groups_verify_time",
-    "test_settings_rejoining_replaces_the_earlier_record",
     # verification.py
-    "test_bad_html_welcome_falls_back_to_plain_text",
-    "test_unsendable_welcome_falls_back_to_default",
-    "test_nothing_delivered_means_no_verify_row",
     "test_xeverify_join_message",
     "test_xeverify_member_added_by_someone_else",
     "test_xeverify_with_nothing_to_verify",
-    "test_member_added_by_anonymous_admin_is_challenged",
-    "test_member_added_by_another_bot_is_challenged",
-    "test_added_bots_are_not_challenged",
-    "test_name_is_literal_in_default_welcome",
-    "test_name_is_literal_in_custom_welcome",
-    "test_plain_text_welcome_shows_the_name_unchanged",
-    "test_name_cannot_smuggle_in_placeholders",
     "test_name_is_literal_in_default_announcement",
     "test_name_is_literal_in_custom_announcement",
     "test_expiry_removes_the_member",
@@ -105,8 +83,6 @@ _VERIFICATION = (
     "test_success_is_silent_when_announcements_are_off",
     "test_success_resubmitting_keeps_the_verified_time",
     "test_xeverify_without_a_reply",
-    # web.py
-    "test_web_verification_ids_cannot_be_derived",
 )
 _MODERATION = (
     # commands.py

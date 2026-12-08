@@ -193,7 +193,11 @@ mod with_hooks {
     async fn a_failing_join_gets_one_line_and_a_failing_message_none() {
         let program = Program::start().await;
         program.push("", Some(FAILING_MEMBER));
-        let tag = tag_of(&program.settle().await);
+        // The member is still challenged, after the one line about the failing filter.
+        let sent = program.settle().await;
+        assert_eq!(sent.len(), 2, "{sent:?}");
+        assert!(sent[1].starts_with("Welcome xetest-fail-join"), "{sent:?}");
+        let tag = tag_of(&sent[..1]);
         program.push(&format!("{FAILING_TEXT} {PRIVATE}"), None);
         assert!(program.settle().await.is_empty());
         let log = program.stop();
@@ -219,7 +223,10 @@ async fn an_ordinary_build_has_no_way_to_be_made_to_fail() {
     program.push("/xetestpanic", None);
     program.push("xetest-fail-message", None);
     program.push("", Some("xetest-fail-join"));
-    assert!(program.settle().await.is_empty());
+    // Only the join is answered, with the ordinary welcome.
+    let sent = program.settle().await;
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert!(sent[0].starts_with("Welcome xetest-fail-join"), "{sent:?}");
     let log = program.stop();
     assert!(!log.contains("[error "), "{log}");
     assert!(!log.contains(PRIVATE), "{log}");

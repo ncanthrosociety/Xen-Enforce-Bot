@@ -8,4 +8,5 @@ pub mod settings;
 pub mod shutdown;
 pub mod store;
 pub mod telegram;
+pub mod verification;
 pub mod web;

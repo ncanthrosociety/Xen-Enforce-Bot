@@ -104,6 +104,7 @@ async fn serve_all() -> Result<(), String> {
         let shutdown = shutdown.clone();
         serve(listener, state, async move { shutdown.wait().await })
     });
+    let endpoint = bot.endpoint;
     let services = Services {
         client: client.clone(),
         store,
@@ -112,7 +113,7 @@ async fn serve_all() -> Result<(), String> {
     let mut bot = tokio::spawn(bot::run(
         client,
         groups,
-        move |me| Router::new(hooks(), services, me),
+        move |me| Router::new(hooks(&endpoint), services, me),
         shutdown.clone(),
     ));
     // Whichever ends first, for whatever reason, the other is asked to stop and waited for.
@@ -137,12 +138,12 @@ async fn serve_all() -> Result<(), String> {
     }
 }
 
-/// What the bot does. The verification and moderation modules add theirs here.
-fn hooks() -> Hooks {
-    #[allow(unused_mut)]
+/// What the bot does. The moderation module's join filters go before the challenge.
+fn hooks(endpoint: &str) -> Hooks {
     let mut hooks = Hooks::default();
     #[cfg(feature = "test-hooks")]
     xeb::bot::test_hooks::add(&mut hooks);
+    xeb::verification::add(&mut hooks, endpoint);
     hooks
 }
 
