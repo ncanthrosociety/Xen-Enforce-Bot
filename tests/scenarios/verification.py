@@ -44,7 +44,7 @@ def check_manual_verify(joined):
     assert verified_flags(ALICE["id"]) == (True, True), verified_flags(ALICE["id"])
     expire_all()
     time.sleep(20)  # Longer than the interval between expiry checks.
-    assert not calls("kickChatMember"), calls("kickChatMember")
+    assert bans() == [], bans()
     assert verify_rows() == 1
 
 

@@ -45,19 +45,13 @@ def main():
         return 2
     failed = []
     pending = []
-    # A target may say which scenario files it can run so far; the rest are pending.
-    runnable = getattr(harness.target, "RUNNABLE", None)
+    # A target may name scenarios it cannot run yet; they are reported pending.
     waiting = getattr(harness.target, "WAITING", {})
     unknown = set(waiting) - {name for name, _ in discover()}
     assert not unknown, f"the target waits on scenarios that do not exist: {sorted(unknown)}"
     try:
         harness.start_stack()
         for name, test in tests:
-            module = test.__module__.split(".")[-1]
-            if runnable is not None and module not in runnable:
-                pending.append(name)
-                print(f"PENDING {name} (the {harness.TARGET_NAME} target cannot run '{module}' scenarios yet)", flush=True)
-                continue
             if name in waiting:
                 pending.append(name)
                 print(f"PENDING {name} (waits for {waiting[name]})", flush=True)

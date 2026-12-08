@@ -3,9 +3,9 @@
 The program serves the pages and runs the bot in one process; here it runs twice, so the bot can
 be stopped on its own (see compose.rust.control.yaml). It is built with `test-hooks` so that it
 can be made to fail on purpose. So far the bot connects, routes and
-survives errors but has no commands or filters, and this target runs only the scenarios in
-RUNNABLE and not named in WAITING. The rest, and any operation not available yet, are reported as pending and never as
-passed.
+survives errors but has no commands or filters. Every scenario that needs one of the modules still
+to come is named in WAITING. Those, and any operation not available yet, are reported as pending
+and never as passed.
 """
 import contextlib
 import os
@@ -32,10 +32,131 @@ for name, value in (("XEB_TEST_ADMIN_USER", ADMIN[0]), ("XEB_TEST_ADMIN_PASSWORD
                     ("XEB_TEST_APP_USER", APP_ACCOUNT[0]), ("XEB_TEST_APP_PASSWORD", APP_ACCOUNT[1])):
     os.environ.setdefault(name, value)
 
-# Scenario files this target can run so far.
-RUNNABLE = ("data", "web")
-# Scenarios in those files that still wait for a module.
-WAITING = {"test_web_verification_ids_cannot_be_derived": "verification"}
+# Scenarios that wait for a module, by name: a module takes its names out as it is built, and a
+# scenario not named here is run. One that needs both waits for moderation, which is built after
+# verification. Some of these would "pass" today only because nothing happens at all.
+_VERIFICATION = (
+    # commands.py
+    "test_newline_after_command",
+    "test_reject_message_without_link",
+    "test_reject_message_too_short",
+    "test_reject_message_with_bad_html",
+    "test_accepted_message_is_previewed",
+    "test_failed_save_is_not_confirmed",
+    "test_anonymous_admin_can_set_the_message",
+    "test_other_bots_and_channels_cannot_run_commands",
+    "test_verify_time_command",
+    "test_number_commands_with_negative_values",
+    "test_setmessage_without_text",
+    "test_commands_addressed_to_this_bot",
+    "test_command_addressed_in_another_letter_case",
+    # join_filters.py
+    "test_join_no_filters_means_only_a_challenge",
+    # polling.py
+    "test_non_admin_cannot_change_settings",
+    "test_join_during_a_database_outage",
+    # robustness.py
+    "test_join_first_from_new_group",
+    "test_setmessage_first_from_new_group",
+    "test_bot_keeps_working_after_an_error",
+    "test_settings_that_cannot_be_created_skip_the_update",
+    "test_bot_survives_a_database_outage",
+    "test_update_that_kills_the_bot_is_not_redelivered",
+    # settings.py
+    "test_cyrillic_and_emoji_round_trip",
+    "test_accented_message_is_stored_correctly",
+    "test_existing_accented_message_reads_the_same",
+    "test_settings_new_group_defaults",
+    "test_settings_welcome_placeholders",
+    "test_settings_welcome_uses_the_groups_verify_time",
+    "test_settings_rejoining_replaces_the_earlier_record",
+    # verification.py
+    "test_bad_html_welcome_falls_back_to_plain_text",
+    "test_unsendable_welcome_falls_back_to_default",
+    "test_nothing_delivered_means_no_verify_row",
+    "test_xeverify_join_message",
+    "test_xeverify_member_added_by_someone_else",
+    "test_xeverify_with_nothing_to_verify",
+    "test_member_added_by_anonymous_admin_is_challenged",
+    "test_member_added_by_another_bot_is_challenged",
+    "test_added_bots_are_not_challenged",
+    "test_name_is_literal_in_default_welcome",
+    "test_name_is_literal_in_custom_welcome",
+    "test_plain_text_welcome_shows_the_name_unchanged",
+    "test_name_cannot_smuggle_in_placeholders",
+    "test_name_is_literal_in_default_announcement",
+    "test_name_is_literal_in_custom_announcement",
+    "test_expiry_removes_the_member",
+    "test_expiry_is_silent_when_announcements_are_off",
+    "test_success_deletes_both_messages_and_announces",
+    "test_success_keeps_the_join_message_when_asked",
+    "test_success_with_a_custom_message",
+    "test_success_is_silent_when_announcements_are_off",
+    "test_success_resubmitting_keeps_the_verified_time",
+    "test_xeverify_without_a_reply",
+    # web.py
+    "test_web_verification_ids_cannot_be_derived",
+)
+_MODERATION = (
+    # commands.py
+    "test_every_filter_can_be_switched_on_and_off",
+    "test_filter_names_in_any_letter_case",
+    "test_filter_commands_need_a_name",
+    "test_unknown_filter_names_are_refused",
+    "test_attack_mode_commands",
+    "test_smartdetect_filter",
+    "test_filter_change_that_cannot_be_saved",
+    "test_media_time_command",
+    "test_language_command",
+    "test_replies_use_the_groups_language",
+    "test_invalidate_rereads_settings",
+    "test_non_admins_are_refused",
+    # join_filters.py
+    "test_join_attack_mode_removes_new_members",
+    "test_join_without_a_handle_is_removed",
+    "test_join_with_a_handle_passes_the_handle_filter",
+    "test_join_without_a_photo_is_removed_and_recorded",
+    "test_join_attack_mode_wins_over_the_other_filters",
+    "test_join_no_handle_wins_over_no_photo",
+    "test_join_muted_member_is_still_challenged",
+    # media_filters.py
+    "test_media_early_photo_is_removed",
+    "test_media_early_links_are_removed",
+    "test_media_early_plain_text_is_kept",
+    "test_media_early_verified_members_may_post",
+    "test_media_early_members_without_a_record_are_untouched",
+    "test_media_early_word_containing_com_is_not_a_link",
+    "test_media_delay_unverified_members_are_warned",
+    "test_media_delay_blocks_each_kind_of_media_just_after_verifying",
+    "test_media_delay_allows_text_just_after_verifying",
+    "test_media_delay_ends",
+    "test_media_delay_does_not_apply_to_trusted_members",
+    "test_media_delay_with_early_media_filter_on",
+    # message_filters.py
+    "test_message_unverified_members_messages_are_deleted_when_muted",
+    "test_message_verified_members_messages_are_kept",
+    "test_message_members_without_a_record_are_untouched",
+    "test_message_unverified_members_messages_are_kept_without_the_filter",
+    "test_message_verification_lifts_the_mute",
+    "test_message_mute_survives_the_filter_being_switched_off",
+    "test_message_phrase_is_banned",
+    "test_message_other_text_is_not_banned_by_the_phrase_filter",
+    "test_message_phrase_is_ignored_when_the_filter_is_off",
+    "test_message_phrase_applies_to_members_without_a_record",
+    # polling.py
+    "test_member_without_profile_photo_is_removed_when_filter_is_on",
+    "test_member_with_profile_photo_is_not_removed",
+    "test_failed_photo_lookup",
+    # robustness.py
+    "test_error_in_filter",
+    "test_updates_sent_while_stopped_are_processed",
+    # settings.py
+    "test_cyrillic_name_in_filter_reply",
+    "test_settings_cleanup_deletes_replies_after_their_lifetime",
+    "test_settings_every_language_confirms_in_its_own_words",
+    "test_settings_missing_translations_fall_back_to_english",
+)
+WAITING = {**dict.fromkeys(_VERIFICATION, "verification"), **dict.fromkeys(_MODERATION, "moderation")}
 
 BOOLEANS = {"attackmode", "phraseban", "kicknohandle", "kicknoicons", "kickblacklisted",
             "kickunverifiedmedia", "verifyannounce", "verifymute", "mediadelay",

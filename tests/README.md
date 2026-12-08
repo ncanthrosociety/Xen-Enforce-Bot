@@ -43,9 +43,8 @@ KEEP=1 ./tests/run.sh          leave the stack running afterwards
 
 ## Pending scenarios
 
-A target lists the scenario files it can run (`RUNNABLE`) and may name single scenarios in them
-that still wait (`WAITING`); those are reported `PENDING`,
-and an operation a target cannot do yet raises `Pending`. Pending is not a pass: the final
+A target names the scenarios that wait for a part not built yet (`WAITING`); those are reported
+`PENDING`, every other scenario is run, and a name that no longer exists stops the run. An operation a target cannot do yet raises `Pending`. Pending is not a pass: the final
 line counts passed, failed and pending separately. `scenarios/data.py` holds storage
 behaviour every target must have and runs on both.
 

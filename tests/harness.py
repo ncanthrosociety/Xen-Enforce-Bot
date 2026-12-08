@@ -1,4 +1,5 @@
 """Shared helpers for the scenarios: the fake services, common steps and the chosen target."""
+import json
 import os
 import re
 import sys
@@ -84,8 +85,13 @@ def bans():
 
 
 def restrictions():
-    """Parameters of the accepted restrictChatMember calls."""
-    return calls("restrictChatMember", accepted_only=True)
+    """Parameters of the accepted restrictChatMember calls.
+
+    The new program sends what is allowed as a `permissions` object, the current bot as separate
+    parameters; either way each permission can be read by its own name.
+    """
+    return [{**params, **json.loads(params.get("permissions", "{}"))}
+            for params in calls("restrictChatMember", accepted_only=True)]
 
 
 DIFFERENCES = []
