@@ -25,6 +25,7 @@ KEEP=1 ./tests/run.sh          leave the stack running afterwards
 | `scenarios/` | Behaviour only: no SQL, Lua, PHP or .NET specifics |
 | `compose.yaml` | The test stack for the `legacy` target |
 | `compose.rust.yaml` | The PostgreSQL used by the `rust` target and by `./tests/rust.sh` (do not run both at once) |
+| `web_probe.py`, `bot_probe.py` | For `./tests/rust.sh`: requests through nginx, and driving the fake Telegram for the bot |
 
 ## Writing a scenario
 

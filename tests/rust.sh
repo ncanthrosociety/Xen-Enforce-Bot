@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Checks the Rust program in containers: formatting, clippy with warnings as errors, tests
-# against a real PostgreSQL, a real database outage, and a search of every log for secrets.
+# against a real PostgreSQL, a real database outage, the program behind nginx with a fake
+# Telegram (outages and a kill included), and a search of every log for secrets.
 # Needs only Docker.
 #
 #   ./tests/rust.sh              everything above
@@ -31,6 +32,7 @@ SECRETS=(
     reason-text-that-must-stay-private-6a2f
     web-link-8f3b6a1c9d2e4075 tok-3c8e1f7a5d9b2046
     123456:test-bot-token-9f8e7d6c5b4a private-words-3b9d1e7a
+    654321:test-stack-token-2a7c4e9b1d36 bot-words-5c1e9a7f2d64 777123456
 )
 
 WORK="$(mktemp -d)"
@@ -203,6 +205,69 @@ SQL
     for _ in $(seq 1 60); do [ "$(probe GET /healthz | head -n1)" = 200 ] && recovered=1 && break; sleep 1; done
     [ -n "$recovered" ] || fail "/healthz did not recover after the database came back"
     expect 200 "the page after recovery" GET "/verify/index.php?actid=$LINK"
+    # --- The bot in the running program: Telegram down, errors, an outage and a kill. ---
+    bot() {
+        docker run --rm --network "$NETWORK" -v "$PWD/tests/bot_probe.py:/probe.py:ro" python:3-alpine \
+            python -I /probe.py "$@"
+    }
+    WEB_ID="$("${COMPOSE[@]}" ps -q web)"
+    TELEGRAM_ID="$("${COMPOSE[@]}" ps -q telegram)"
+    web_running() { [ "$(docker inspect -f '{{.State.Running}}' "$WEB_ID")" = true ]; }
+    web_log() { docker logs "$WEB_ID" 2>&1; }
+    pages_load() {   # pages_load <when>
+        for _ in $(seq 1 30); do [ "$(probe GET /healthz | head -n1)" = 200 ] && break; sleep 1; done
+        expect 200 "the page $1" GET "/verify/index.php?actid=$LINK"
+    }
+    # Containers are stopped and started directly: Compose would start their dependencies too.
+    # Telegram unreachable when the program starts. nginx is restarted as addresses may move.
+    docker stop "$TELEGRAM_ID" >/dev/null
+    docker restart "$WEB_ID" >/dev/null
+    "${COMPOSE[@]}" restart nginx >/dev/null 2>&1
+    pages_load "with Telegram unreachable"
+    web_running || fail "the program ended because Telegram was unreachable"
+    docker start "$TELEGRAM_ID" >/dev/null
+    bot reset >/dev/null || fail "the fake Telegram did not come back"
+    bot polled 0 || fail "the bot did not connect once Telegram was back"
+    "${COMPOSE[@]}" restart nginx >/dev/null 2>&1
+
+    # A forced error and a forced panic: one short reply each, the same tag in the log.
+    WORDS=bot-words-5c1e9a7f2d64
+    bot say "/xetesterror $WORDS"
+    bot say "/xetestpanic $WORDS"
+    if tags="$(bot replies 2)"; then
+        for tag in $tags; do
+            web_log | grep -qF "[error $tag]" || fail "the tag $tag is in the chat but not in the log"
+        done
+    else
+        fail "the forced error and panic were not both answered"
+    fi
+    web_running || fail "the program ended after an error and a panic"
+
+    # The database stopped: a join is held, and handled once it is back. This member makes the
+    # join filter of the test build fail, so handling the join shows as a third reply.
+    docker stop "$("${COMPOSE[@]}" ps -q database)" >/dev/null
+    bot join xetest-fail-join
+    for _ in $(seq 1 30); do web_log | grep -q 'a join is waiting' && break; sleep 1; done
+    web_log | grep -q 'a join is waiting' || fail "the bot did not say a join was waiting"
+    bot pending 1 || fail "the join was confirmed while the database was down"
+    "${COMPOSE[@]}" up -d --wait database >/dev/null 2>&1
+    bot replies 3 >/dev/null || fail "the held join was not handled after the database came back"
+    web_running || fail "the program ended during the database outage"
+
+    # Killed in the middle of an update: Telegram does not send it again. The fake holds the
+    # error reply for 15 seconds, so the program is killed while handling.
+    docker stop "$WEB_ID" >/dev/null
+    bot reset '{"slow_text": "ran into an error"}'
+    docker start "$WEB_ID" >/dev/null
+    bot say "/xetesterror $WORDS"
+    bot replies 1 >/dev/null || fail "the bot never got to the update"
+    docker kill "$WEB_ID" >/dev/null
+    bot pending 0 || fail "the update was not confirmed before it was handled"
+    before="$(bot polls)"
+    docker start "$WEB_ID" >/dev/null
+    bot polled "$before" || fail "the bot did not start again"
+    bot replies 1 >/dev/null || fail "the update that was killed ran again"
+    web_log | grep -qF '[error ' || fail "the program's log holds no tagged error, so searching it proves little"
     docker run --rm --entrypoint ls xeb-parity /etc/ssl/certs/ca-certificates.crt >/dev/null \
         || fail "the program's image has no trusted certificates"
 else
@@ -238,5 +303,5 @@ for secret in "${SECRETS[@]}"; do
         grep -rhF -- "$secret" "$WORK/logs" | head -n 3 | sed "s|$secret|<value>|g" | cut -c1-300 >&2
     fi
 done
-[ "$status" -eq 0 ] && echo "no key, password, user ID, link ID or ban reason appears in any log"
+[ "$status" -eq 0 ] && echo "no key, password, token, message text, user ID, link ID or ban reason appears in any log"
 exit "$status"

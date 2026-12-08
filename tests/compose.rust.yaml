@@ -86,7 +86,8 @@ services:
       <<: *program-environment
       XEB_LISTEN: 0.0.0.0:8080
       # Always the fake Telegram, with a made-up token: never the real bot.
-      TGAPIKey: test-token
+      # Looked for in every log.
+      TGAPIKey: 654321:test-stack-token-2a7c4e9b1d36
       TGAPIBase: http://telegram:8081
       APIEndpoint: https://verify.example.org/?actid=%s
       XEN_HCAPTCHA_SITEKEY: ${TEST_HCAPTCHA_SITEKEY:-test-sitekey}
