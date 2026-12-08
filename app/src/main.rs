@@ -144,6 +144,7 @@ fn hooks(endpoint: &str) -> Hooks {
     #[cfg(feature = "test-hooks")]
     xeb::bot::test_hooks::add(&mut hooks);
     xeb::verification::add(&mut hooks, endpoint);
+    hooks.job(xeb::cleanup::Sweeper);
     hooks
 }
 

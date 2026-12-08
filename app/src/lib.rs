@@ -1,6 +1,8 @@
 //! The verification bot and its web pages: library behind the `xeb` program.
 
 pub mod bot;
+pub mod cleanup;
+pub mod clock;
 pub mod config;
 pub mod crypto;
 pub mod i18n;

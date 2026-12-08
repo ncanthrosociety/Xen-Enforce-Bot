@@ -3,11 +3,12 @@
 
 use std::future::Future;
 use std::pin::Pin;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use super::success;
 use crate::bot::errors::{self, guard};
 use crate::bot::{HandlerError, Job, Services, VerifiedHandler};
+use crate::clock::every;
 use crate::shutdown::Shutdown;
 
 const EVERY: Duration = Duration::from_secs(15);
@@ -60,23 +61,8 @@ impl Job for Checker {
         verified: &'a [Box<dyn VerifiedHandler>],
         shutdown: &'a Shutdown,
     ) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
-        Box::pin(async move {
-            let mut ticks = tokio::time::interval(EVERY);
-            ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-            loop {
-                tokio::select! {
-                    _ = ticks.tick() => {}
-                    () = shutdown.wait() => return,
-                }
-                check(services, verified, shutdown, now()).await;
-            }
-        })
+        Box::pin(every(EVERY, shutdown, move |now| {
+            check(services, verified, shutdown, now)
+        }))
     }
-}
-
-pub(super) fn now() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
-        .unwrap_or(0)
 }

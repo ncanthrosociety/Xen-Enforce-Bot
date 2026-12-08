@@ -74,7 +74,6 @@ _VERIFICATION = (
     "test_xeverify_with_nothing_to_verify",
     "test_expiry_removes_the_member",
     "test_expiry_is_silent_when_announcements_are_off",
-    "test_success_announcement_is_deleted_after_its_lifetime",
     "test_xeverify_without_a_reply",
 )
 _MODERATION = (

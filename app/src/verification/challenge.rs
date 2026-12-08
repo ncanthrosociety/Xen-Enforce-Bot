@@ -1,8 +1,8 @@
 //! Challenging a new member: a welcome with their own link, and a record with a time limit.
 
-use super::check::now;
 use super::text::{escape_html, fill_welcome, mention_name};
 use crate::bot::{Context, Flow, JoinHandler, Task};
+use crate::clock::now;
 use crate::store::NewVerification;
 use crate::telegram::{Message, ParseMode, User};
 
