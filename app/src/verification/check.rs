@@ -5,7 +5,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::time::Duration;
 
-use super::success;
+use super::{expiry, success};
 use crate::bot::errors::{self, guard};
 use crate::bot::{HandlerError, Job, Services, VerifiedHandler};
 use crate::clock::every;
@@ -39,6 +39,8 @@ pub async fn check(
                 };
                 if record.verified && !record.notified {
                     success::finish(services, verified, &record, now).await?;
+                } else if record.is_expired(now) {
+                    expiry::finish(services, &record, now).await?;
                 }
                 Ok(())
             })

@@ -2,6 +2,7 @@
 
 pub mod challenge;
 pub mod check;
+pub mod expiry;
 mod success;
 pub mod text;
 
