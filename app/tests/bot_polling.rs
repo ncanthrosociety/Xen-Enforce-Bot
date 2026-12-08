@@ -31,6 +31,8 @@ struct Telegram {
     /// Every getUpdates: (offset, limit, timeout).
     polls: Vec<(i64, i64, i64)>,
     failing_confirms: usize,
+    /// Telegram stops accepting the token.
+    revoked: bool,
     next_id: i64,
 }
 
@@ -52,6 +54,10 @@ async fn answer(State(telegram): State<Shared>, uri: Uri, body: Bytes) -> String
     {
         let mut t = telegram.lock().unwrap();
         t.polls.push((offset, limit, timeout));
+        if t.revoked {
+            return json!({"ok": false, "error_code": 401, "description": "Unauthorized"})
+                .to_string();
+        }
         if limit == 1 && timeout == 0 && t.failing_confirms > 0 {
             t.failing_confirms -= 1;
             return json!({"ok": false, "error_code": 502, "description": "Bad Gateway"})
@@ -132,6 +138,11 @@ struct Recorder {
 }
 
 impl Handler for Recorder {
+    /// Like the timed checks: goes on until a stop is requested.
+    async fn background(&self, shutdown: &Shutdown) {
+        shutdown.wait().await;
+    }
+
     async fn handle(&self, incoming: Incoming) {
         let text = incoming.message.text.clone().unwrap_or_default();
         let confirmed = !pending(&self.telegram).contains(&incoming.update_id);
@@ -371,6 +382,18 @@ async fn a_group_whose_settings_cannot_be_read_is_skipped_and_blocks_nothing() {
     bot.until_seen("afterwards").await;
     assert_eq!(bot.texts(), ["afterwards"]);
     bot.stop(running).await;
+}
+
+#[tokio::test]
+async fn a_token_revoked_mid_run_ends_the_bot_and_the_work_beside_it() {
+    let bot = Bot::new(Duration::ZERO).await;
+    bot.telegram.lock().unwrap().revoked = true;
+    let running = bot.start().await;
+    let ended = tokio::time::timeout(Duration::from_secs(10), running)
+        .await
+        .expect("it hung")
+        .unwrap();
+    assert!(matches!(ended, Err(BotError::TokenRejected)), "{ended:?}");
 }
 
 #[tokio::test]

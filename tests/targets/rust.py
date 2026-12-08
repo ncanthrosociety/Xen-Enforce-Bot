@@ -72,16 +72,9 @@ _VERIFICATION = (
     "test_xeverify_join_message",
     "test_xeverify_member_added_by_someone_else",
     "test_xeverify_with_nothing_to_verify",
-    "test_name_is_literal_in_default_announcement",
-    "test_name_is_literal_in_custom_announcement",
     "test_expiry_removes_the_member",
     "test_expiry_is_silent_when_announcements_are_off",
-    "test_success_deletes_both_messages_and_announces",
     "test_success_announcement_is_deleted_after_its_lifetime",
-    "test_success_keeps_the_join_message_when_asked",
-    "test_success_with_a_custom_message",
-    "test_success_is_silent_when_announcements_are_off",
-    "test_success_resubmitting_keeps_the_verified_time",
     "test_xeverify_without_a_reply",
 )
 _MODERATION = (

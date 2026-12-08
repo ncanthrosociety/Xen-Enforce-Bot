@@ -9,16 +9,18 @@
 //! Later modules add what happens by registering [`Hooks`].
 
 use std::collections::BTreeMap;
-use std::future::Future;
+use std::future::{Future, poll_fn};
 use std::pin::Pin;
 use std::sync::Arc;
+use std::task::Poll;
 
 use super::commands::{self, Invocation};
 use super::errors::{self, guard};
 use super::{Handler, Incoming};
 use crate::i18n::Translations;
 use crate::settings::Groups;
-use crate::store::{GroupId, GroupSettings, Store};
+use crate::shutdown::Shutdown;
+use crate::store::{GroupId, GroupSettings, Store, Verification};
 use crate::telegram::{Client, Message, User};
 
 /// The version and contact address the bot introduces itself with.
@@ -90,6 +92,27 @@ pub trait Command: Send + Sync {
     fn run<'a>(&'a self, context: &'a Context<'a>, command: &'a Invocation<'a>) -> Task<'a, ()>;
 }
 
+/// Runs when a member who verified is being dealt with.
+pub trait VerifiedHandler: Send + Sync {
+    fn name(&self) -> &'static str;
+    fn verified<'a>(
+        &'a self,
+        services: &'a Services,
+        record: &'a Verification,
+        settings: &'a GroupSettings,
+    ) -> Task<'a, ()>;
+}
+
+/// Work that goes on beside polling, until a stop is requested.
+pub trait Job: Send + Sync {
+    fn run<'a>(
+        &'a self,
+        services: &'a Services,
+        verified: &'a [Box<dyn VerifiedHandler>],
+        shutdown: &'a Shutdown,
+    ) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
+}
+
 /// What the later modules add, in the order added.
 #[derive(Default)]
 pub struct Hooks {
@@ -97,6 +120,8 @@ pub struct Hooks {
     messages: Vec<Box<dyn MessageHandler>>,
     raw: Vec<Box<dyn MessageHandler>>,
     commands: BTreeMap<&'static str, Box<dyn Command>>,
+    verified: Vec<Box<dyn VerifiedHandler>>,
+    jobs: Vec<Box<dyn Job>>,
 }
 
 impl Hooks {
@@ -112,6 +137,14 @@ impl Hooks {
     /// For every message of a person, last.
     pub fn on_any_message(&mut self, handler: impl MessageHandler + 'static) {
         self.raw.push(Box::new(handler));
+    }
+
+    pub fn on_verified(&mut self, handler: impl VerifiedHandler + 'static) {
+        self.verified.push(Box::new(handler));
+    }
+
+    pub fn job(&mut self, job: impl Job + 'static) {
+        self.jobs.push(Box::new(job));
     }
 
     pub fn command(&mut self, command: impl Command + 'static) {
@@ -249,6 +282,25 @@ async fn apologise(context: &Context<'_>, tag: &str) {
 }
 
 impl Handler for Router {
+    async fn background(&self, shutdown: &Shutdown) {
+        let mut jobs: Vec<_> = self
+            .hooks
+            .jobs
+            .iter()
+            .map(|job| job.run(&self.services, &self.hooks.verified, shutdown))
+            .collect();
+        // Done when every job is.
+        poll_fn(|context| {
+            jobs.retain_mut(|job| job.as_mut().poll(context).is_pending());
+            if jobs.is_empty() {
+                Poll::Ready(())
+            } else {
+                Poll::Pending
+            }
+        })
+        .await;
+    }
+
     async fn handle(&self, incoming: Incoming) {
         let message = &incoming.message;
         let context = Context {

@@ -1,6 +1,8 @@
 //! New members: challenged, then verified or removed.
 
 pub mod challenge;
+pub mod check;
+mod success;
 pub mod text;
 
 use crate::bot::Hooks;
@@ -9,4 +11,5 @@ use crate::bot::Hooks;
 /// those the filters let through.
 pub fn add(hooks: &mut Hooks, endpoint: &str) {
     hooks.on_join(challenge::Challenge::new(endpoint.to_string()));
+    hooks.job(check::Checker);
 }

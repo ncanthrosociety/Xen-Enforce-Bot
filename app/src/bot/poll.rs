@@ -36,6 +36,11 @@ pub struct Incoming {
 /// What is done with a message.
 pub trait Handler: Send + Sync + 'static {
     fn handle(&self, incoming: Incoming) -> impl Future<Output = ()> + Send;
+
+    /// Work that goes on beside polling. It must end once a stop is requested.
+    fn background(&self, _shutdown: &Shutdown) -> impl Future<Output = ()> + Send {
+        std::future::ready(())
+    }
 }
 
 /// Waits that grow each time, up to half a minute.

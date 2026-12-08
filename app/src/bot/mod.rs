@@ -11,8 +11,8 @@ use std::time::Duration;
 
 pub use poll::{Handler, Incoming};
 pub use route::{
-    Command, Context, Flow, HandlerError, Hooks, JoinHandler, MessageHandler, Router, Services,
-    Task,
+    Command, Context, Flow, HandlerError, Hooks, Job, JoinHandler, MessageHandler, Router,
+    Services, Task, VerifiedHandler,
 };
 
 use crate::settings::Groups;
@@ -42,7 +42,14 @@ pub async fn run<H: Handler>(
     };
     tracing::info!("connected to Telegram");
     let handler = handler(me);
-    poll::poll(&client, &groups, &handler, &shutdown).await
+    let polling = async {
+        let polled = poll::poll(&client, &groups, &handler, &shutdown).await;
+        // If polling gave up, the work beside it has to stop too.
+        shutdown.request();
+        polled
+    };
+    let (polled, ()) = tokio::join!(polling, handler.background(&shutdown));
+    polled
 }
 
 /// Who the bot is, asking until Telegram answers, with growing pauses. `None` if a stop

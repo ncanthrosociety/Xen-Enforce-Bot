@@ -225,13 +225,53 @@ impl Store {
         Ok(done.rows_affected() > 0)
     }
 
-    /// The member has been told they are verified.
-    pub async fn mark_notified(&self, id: i64) -> Result<bool, StoreError> {
-        let done = sqlx::query("UPDATE verify SET notified = true WHERE id = $1")
-            .bind(id)
-            .execute(&self.pool)
+    /// The records there is something to do about at `now`, oldest first, as (id, group):
+    /// verified but not yet announced, or out of time. Nothing is decrypted, so one
+    /// unreadable record cannot stop the rest being listed.
+    pub async fn due_verifications(&self, now: i64) -> Result<Vec<(i64, GroupId)>, StoreError> {
+        Ok(sqlx::query_as(
+            "SELECT id, group_id FROM verify \
+             WHERE (NOT verified OR NOT notified) AND (verified OR expires_at < $1) ORDER BY id",
+        )
+        .bind(now)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    /// One record, with the member's ID decrypted, if it still exists.
+    pub async fn verification(&self, id: i64) -> Result<Option<Verification>, StoreError> {
+        // $1 encryption key, $2 id.
+        Ok(
+            sqlx::query_as(concat!("SELECT ", columns!(), " FROM verify WHERE id = $2"))
+                .bind(self.keys.encryption.expose())
+                .bind(id)
+                .fetch_optional(&self.pool)
+                .await?,
+        )
+    }
+
+    /// Takes on a verified record that has not been announced: marks it announced and forgets
+    /// the member's failures, both or neither. False if there is no such record, so only one
+    /// caller ever acts on it.
+    pub async fn claim_success(&self, id: i64) -> Result<bool, StoreError> {
+        let mut transaction = self.pool.begin().await?;
+        let claimed: Option<(Vec<u8>, GroupId)> = sqlx::query_as(
+            "UPDATE verify SET notified = true WHERE id = $1 AND verified AND NOT notified \
+             RETURNING user_hash, group_id",
+        )
+        .bind(id)
+        .fetch_optional(&mut *transaction)
+        .await?;
+        let Some((member, group)) = claimed else {
+            return Ok(false);
+        };
+        sqlx::query("DELETE FROM verify_attempts WHERE user_hash = $1 AND group_id = $2")
+            .bind(member)
+            .bind(group)
+            .execute(&mut *transaction)
             .await?;
-        Ok(done.rows_affected() == 1)
+        transaction.commit().await?;
+        Ok(true)
     }
 
     /// Records whether the bot has muted the member.

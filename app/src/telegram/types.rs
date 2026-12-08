@@ -57,6 +57,7 @@ pub struct Update {
 #[derive(Clone, Deserialize)]
 pub struct ChatMember {
     pub status: String,
+    pub user: Option<User>,
 }
 
 impl ChatMember {

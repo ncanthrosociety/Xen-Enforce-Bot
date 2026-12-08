@@ -279,7 +279,7 @@ async fn unfinished_lists_waiting_and_unannounced_records_only() {
         [waiting, done],
         "a verified record not yet announced still needs attention"
     );
-    store.mark_notified(done).await.unwrap();
+    assert!(store.claim_success(done).await.unwrap());
     let ids: Vec<i64> = store
         .unfinished_verifications()
         .await
@@ -288,6 +288,52 @@ async fn unfinished_lists_waiting_and_unannounced_records_only() {
         .map(|v| v.id)
         .collect();
     assert_eq!(ids, [waiting]);
+}
+
+#[tokio::test]
+async fn only_records_with_something_to_do_are_due_and_success_is_claimed_once() {
+    let store = store().await;
+    let waiting = store
+        .create_verification(&new(ALICE, GROUP, "link-waiting-0000000000000000000"))
+        .await
+        .unwrap();
+    let done = store
+        .create_verification(&new(BOB, GROUP, "link-done-000000000000000000000"))
+        .await
+        .unwrap();
+    let expires = store
+        .verification(waiting)
+        .await
+        .unwrap()
+        .unwrap()
+        .expires_at;
+    assert!(store.due_verifications(expires).await.unwrap().is_empty());
+    assert_eq!(
+        store.due_verifications(expires + 1).await.unwrap(),
+        [(waiting, GROUP), (done, GROUP)]
+    );
+    assert!(
+        !store.claim_success(done).await.unwrap(),
+        "not verified yet"
+    );
+
+    store.add_failure(BOB, GROUP).await.unwrap();
+    store.add_failure(BOB, OTHER_GROUP).await.unwrap();
+    store
+        .mark_verified("link-done-000000000000000000000", NOW)
+        .await
+        .unwrap();
+    assert_eq!(
+        store.due_verifications(expires).await.unwrap(),
+        [(done, GROUP)]
+    );
+    assert_eq!(store.failures(BOB, GROUP).await.unwrap(), 1);
+    assert!(store.claim_success(done).await.unwrap());
+    assert!(!store.claim_success(done).await.unwrap());
+    assert_eq!(store.failures(BOB, GROUP).await.unwrap(), 0);
+    assert_eq!(store.failures(BOB, OTHER_GROUP).await.unwrap(), 1);
+    assert!(store.due_verifications(expires).await.unwrap().is_empty());
+    assert!(store.verification(done).await.unwrap().unwrap().notified);
 }
 
 #[tokio::test]

@@ -1,7 +1,6 @@
 //! Challenging a new member: a welcome with their own link, and a record with a time limit.
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
+use super::check::now;
 use super::text::{escape_html, fill_welcome, mention_name};
 use crate::bot::{Context, Flow, JoinHandler, Task};
 use crate::store::NewVerification;
@@ -97,11 +96,4 @@ async fn send_formatted(
         .send_message(context.group(), &text(name), None)
         .await
         .ok()
-}
-
-fn now() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
-        .unwrap_or(0)
 }
