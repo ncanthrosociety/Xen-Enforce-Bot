@@ -1,7 +1,18 @@
-# Added only by the parity target (tests/targets/rust.py), so the test runner can steer the
-# fake services. ./tests/rust.sh does not use it: there only nginx publishes a port.
+# Added only by the parity target (tests/targets/rust.py). ./tests/rust.sh does not use it:
+# there one program does both jobs and only nginx publishes a port.
 services:
+  # So the test runner can steer the fake services.
   telegram:
     ports:
       - "127.0.0.1::8081"
       - "127.0.0.1::8443"
+  # The scenarios stop and start the bot while using the pages, as with the old system's
+  # separate programs. So the same program runs twice: `web` serves the pages and has no
+  # Telegram to reach (nothing listens on port 9), and `bot` is the one the scenarios steer.
+  web:
+    environment:
+      TGAPIBase: http://telegram:9
+  bot:
+    extends: {file: compose.rust.yaml, service: web}
+    environment:
+      TGAPIBase: http://telegram:8081

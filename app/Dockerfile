@@ -8,13 +8,15 @@ RUN mkdir src && echo 'fn main() {}' > src/main.rs \
     && cargo build --release --locked \
     && rm -rf src
 
+# Empty for production. The test stack passes `test-hooks`.
+ARG FEATURES=""
 COPY src ./src
 COPY migrations ./migrations
 COPY templates ./templates
 COPY assets ./assets
 COPY languages ./languages
 # The copied files keep their old timestamps; touching makes cargo rebuild the real program.
-RUN touch src/main.rs && cargo build --release --locked
+RUN touch src/main.rs && cargo build --release --locked --features "$FEATURES"
 
 FROM debian:trixie-slim
 # The system's trusted certificates, to check the CAPTCHA services' certificates.

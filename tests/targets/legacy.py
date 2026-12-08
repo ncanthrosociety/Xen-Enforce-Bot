@@ -80,6 +80,12 @@ def kill_bot():
     compose("kill", "bot")
 
 
+def wait_polls(count=3):
+    """Waits until the bot has polled `count` more times, so queued work is done."""
+    start = http("/")["polls"]
+    wait_for("the bot to keep polling", lambda: http("/")["polls"] >= start + count)
+
+
 # --- the database ---
 
 def wait_for_database():

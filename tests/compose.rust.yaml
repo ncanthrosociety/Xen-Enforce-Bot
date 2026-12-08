@@ -64,7 +64,9 @@ services:
 
   migrate:
     image: xeb-parity
-    build: {context: ../app}
+    # For tests only: the program can be made to fail on purpose. The production image is
+    # built without this, which ./tests/rust.sh checks.
+    build: {context: ../app, args: {FEATURES: test-hooks}}
     profiles: [web]
     command: ["migrate"]
     environment: &program-environment

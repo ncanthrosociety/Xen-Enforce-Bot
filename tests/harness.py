@@ -17,7 +17,7 @@ for _name in ("start_stack", "stop_stack", "running", "logs", "start_bot", "stop
               "verify_rows", "member_ids", "challenge_ids", "verified_flags", "expire_all",
               "mark_all_verified", "seed_verification", "is_verified", "verified_age", "settings_cannot_be_created",
               "saves_refused", "member_link", "restart_web", "web_settings",
-              "trusted_tls_request_succeeds",
+              "trusted_tls_request_succeeds", "wait_polls",
               "BAN_METHODS", "LOG", "INTERNAL_NAMES", "FORCED_ERROR_COMMAND", "PAGES", "LEAKS"):
     globals()[_name] = getattr(target, _name)
 
@@ -136,12 +136,6 @@ def expect_kept(posted):
     later = post("a later message from someone else", BOB)
     wait_polls()
     assert later["message_id"] not in deletions() and posted["message_id"] not in deletions(), deletions()
-
-
-def wait_polls(count=3):
-    """Waits until the bot has polled `count` more times, so queued work is done."""
-    start = http("/")["polls"]
-    wait_for("the bot to keep polling", lambda: http("/")["polls"] >= start + count)
 
 
 def prepare(options=None, existing_group=False):

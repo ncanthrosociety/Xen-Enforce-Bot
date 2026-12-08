@@ -1,14 +1,18 @@
 """The new Rust program (PostgreSQL 18 + pgcrypto) as a target.
 
-So far the data store and the web pages exist, not the bot: this target can set up and inspect
-storage, drive the pages through nginx, and runs only the scenarios in RUNNABLE. Every other operation raises Pending, so
-those scenarios are reported as pending and never as passed.
+The program serves the pages and runs the bot in one process; here it runs twice, so the bot can
+be stopped on its own (see compose.rust.control.yaml). It is built with `test-hooks` so that it
+can be made to fail on purpose. So far the bot connects, routes and
+survives errors but has no commands or filters, and this target runs only the scenarios in
+RUNNABLE and not named in WAITING. The rest, and any operation not available yet, are reported as pending and never as
+passed.
 """
 import contextlib
 import os
 import shutil
 import ssl
 import subprocess
+import time
 import urllib.request
 
 import support
@@ -30,6 +34,8 @@ for name, value in (("XEB_TEST_ADMIN_USER", ADMIN[0]), ("XEB_TEST_ADMIN_PASSWORD
 
 # Scenario files this target can run so far.
 RUNNABLE = ("data", "web")
+# Scenarios in those files that still wait for a module.
+WAITING = {"test_web_verification_ids_cannot_be_derived": "verification"}
 
 BOOLEANS = {"attackmode", "phraseban", "kicknohandle", "kicknoicons", "kickblacklisted",
             "kickunverifiedmedia", "verifyannounce", "verifymute", "mediadelay",
@@ -44,10 +50,20 @@ PAGES = {"hcaptcha": ("index.php", "verify.php", "h-captcha-response"),
 # the ways a database or program failure could show through.
 LEAKS = ("panicked", "sqlx", "postgres", "PgDatabaseError", "relation \"", "Access denied", "/app/src")
 
-# Not available yet: used by scenarios that are pending.
-BAN_METHODS = ("banChatMember",)
-LOG, INTERNAL_NAMES = {}, ()
+# Wording the scenarios look for in the bot's log, and what must never reach a reply.
+LOG = {
+    "bad_markup": "can't parse entities",
+    "error_marker": "[error ",
+    "db_failure": "the database cannot be reached",
+    "settings_failure": "test_required",
+    "command_error": "forced test error",
+    # What these two say is settled by the modules that write them.
+    "filter_error": "getUserProfilePhotos",
+    "undelivered": "No challenge could be delivered",
+}
+INTERNAL_NAMES = ("xeb::", ".rs", "sqlx", "panicked")
 FORCED_ERROR_COMMAND = "/xetesterror"
+BAN_METHODS = ("banChatMember",)
 
 
 def compose(*args, check=True, stdin=None):
@@ -106,7 +122,12 @@ def start_stack():
     state.web_url = nginx_url()
     state.fake_url = "http://" + compose("port", "telegram", "8081").strip()
     wait_for("the fake services", lambda: http("/"))
-    wait_for("the web server", lambda: fetch("/verify/xga.nav.css") is not None)
+    wait_for("the web server", web_answers)
+
+
+def web_answers():
+    """nginx answers before the program does, with an error page."""
+    return not fetch("/verify/xga.nav.css").startswith("HTTP")
 
 
 def stop_stack():
@@ -118,13 +139,18 @@ def stop_stack():
 _certs = {}
 
 
+_database = {"stopped": False}
+
+
 def stop_database():
     compose("stop", "database")
+    _database["stopped"] = True
 
 
 def start_database():
     compose("start", "database")
     wait_for_database()
+    _database["stopped"] = False
 
 
 # --- stored data ---
@@ -231,7 +257,7 @@ def member_link(provider):
 def restart_web():
     compose("up", "-d", "--no-deps", "--force-recreate", "web", "nginx")
     state.web_url = nginx_url()
-    wait_for("the web server", lambda: fetch("/verify/xga.nav.css") is not None)
+    wait_for("the web server", web_answers)
 
 
 @contextlib.contextmanager
@@ -271,17 +297,54 @@ def trusted_tls_request_succeeds():
         return b'"success": true' in response.read()
 
 
-# --- the bot does not exist yet ---
+# --- the bot ---
+
+def logs():
+    return compose("logs", "--no-log-prefix", "bot", check=False)
+
+
+state.logs = logs
+
+
+def running():
+    return bool(compose("ps", "-q", "--status", "running", "bot").strip())
+
+
+def start_bot():
+    before = http("/")["polls_started"]
+    compose("up", "-d", "--no-deps", "--force-recreate", "bot")
+    wait_for("the bot to start polling", lambda: http("/")["polls_started"] > before)
+
 
 def stop_bot():
-    """There is no bot to stop."""
+    compose("rm", "-sf", "bot")
 
 
-running = _pending("the bot")
-logs = _pending("the bot's log")
-start_bot = _pending("the bot")
-kill_bot = _pending("the bot")
+def kill_bot():
+    compose("kill", "bot")
+
+
+def wait_polls(count=3):
+    """Waits until the bot has been idle `count` times, so queued work is done.
+
+    The bot holds each request for updates open, so the fake is told to answer them early.
+    While the database is stopped a join may be held with no requests being made; then this
+    only gives the bot a few seconds.
+    """
+    if _database["stopped"]:
+        time.sleep(count)
+        return
+    start = http("/")["idle_polls"]
+
+    def idle():
+        http("/_release", {})
+        return http("/")["idle_polls"] >= start + count
+
+    wait_for("the bot to be idle", idle)
+
+
+# --- not available yet ---
+
 phrase = _pending("the blocked-phrase list")
 translated = _pending("the translations")
 challenge_ids = _pending("reading link IDs (they are stored only as hashes)")
-state.logs = lambda: "(the rust target has no bot log yet)"

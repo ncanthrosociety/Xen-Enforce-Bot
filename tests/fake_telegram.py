@@ -10,11 +10,16 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 lock = threading.Lock()
 state = {}
+# Not part of `state`, so a reset does not set them back: each reset starts a new epoch, and
+# each release answers every long poll being held.
+counters = {"epoch": 0, "release": 0}
 
 
 def reset(options=None):
+    counters["epoch"] += 1
     state.clear()
     state.update(updates=[], calls=[], captcha=[], tls_connections=0, next_update=1, next_message=1000, polls=0,
+                 polls_started=0, idle_polls=0,
                  options=options or {})
 
 
@@ -81,22 +86,29 @@ class Handler(BaseHTTPRequestHandler):
             return
         offset = int(params.get("offset", 0))
         deadline = time.time() + wait
+        with lock:
+            before = dict(counters)
         while time.time() < deadline:
             with lock:
-                if any(u["update_id"] >= offset for u in state["updates"]):
+                if counters != before or any(u["update_id"] >= offset for u in state["updates"]):
                     return
             time.sleep(0.1)
 
     def do_GET(self):
         with lock:
             self.reply(200, {"calls": state["calls"], "polls": state["polls"], "captcha": state["captcha"],
-                             "tls_connections": state["tls_connections"], "pending": len(state["updates"])})
+                             "tls_connections": state["tls_connections"], "pending": len(state["updates"]),
+                             "polls_started": state["polls_started"], "idle_polls": state["idle_polls"]})
 
     def do_POST(self):
         raw = self.rfile.read(int(self.headers.get("Content-Length", 0))).decode()
         if self.path == "/_reset":
             with lock:
                 reset(json.loads(raw or "{}"))
+            return self.reply(200, {})
+        if self.path == "/_release":
+            with lock:
+                counters["release"] += 1
             return self.reply(200, {})
         if self.path == "/_push":
             with lock:
@@ -117,12 +129,22 @@ class Handler(BaseHTTPRequestHandler):
 
         method = self.path.rsplit("/", 1)[-1]
         params = dict(urllib.parse.parse_qsl(raw, keep_blank_values=True))
+        epoch = None
         if method == "getUpdates":
+            with lock:
+                epoch = counters["epoch"]
+                state["polls_started"] += 1
             self.wait_for_updates(params)
         slow = state["options"].get("slow_text")
         stall = method == "sendMessage" and slow and slow in params.get("text", "")
         with lock:
-            ok, result = handle_api(method, params)
+            if epoch is not None and epoch != counters["epoch"]:
+                # Held since before a reset: its offset must not confirm the new updates.
+                ok, result = True, []
+            else:
+                ok, result = handle_api(method, params)
+                if method == "getUpdates" and int(params.get("timeout", 0) or 0) > 0 and not result:
+                    state["idle_polls"] += 1
         if stall:
             time.sleep(15)  # Holds the bot in the middle of an update.
         if ok:

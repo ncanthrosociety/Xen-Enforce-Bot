@@ -43,10 +43,18 @@ KEEP=1 ./tests/run.sh          leave the stack running afterwards
 
 ## Pending scenarios
 
-A target lists the scenario files it can run (`RUNNABLE`); the rest are reported `PENDING`,
+A target lists the scenario files it can run (`RUNNABLE`) and may name single scenarios in them
+that still wait (`WAITING`); those are reported `PENDING`,
 and an operation a target cannot do yet raises `Pending`. Pending is not a pass: the final
 line counts passed, failed and pending separately. `scenarios/data.py` holds storage
 behaviour every target must have and runs on both.
+
+## The Rust program's bot
+
+The program serves the pages and runs the bot in one process. The parity target runs it twice, so
+the bot can be stopped while the pages are in use: `web` (which cannot reach Telegram) and `bot`
+(`compose.rust.control.yaml`). It is built with `test-hooks`. Since the bot holds each request for
+updates open, `wait_polls` asks the fake to answer early and waits until the bot has been idle.
 
 ## The Rust program's web pages
 
