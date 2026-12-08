@@ -9,6 +9,7 @@ and never as passed.
 """
 import contextlib
 import os
+import re
 import shutil
 import ssl
 import subprocess
@@ -36,6 +37,15 @@ for name, value in (("XEB_TEST_ADMIN_USER", ADMIN[0]), ("XEB_TEST_ADMIN_PASSWORD
 # scenario not named here is run. One that needs both waits for moderation, which is built after
 # verification. Some of these would "pass" today only because nothing happens at all.
 _VERIFICATION = (
+    # attempts.py
+    "test_attempts_without_a_limit_there_is_always_another_try",
+    "test_attempts_the_third_failure_is_for_good_with_a_limit_of_three",
+    "test_attempts_a_ban_for_good_starts_the_count_afresh",
+    "test_attempts_success_resets_the_count",
+    "test_attempts_xeverify_resets_the_count",
+    "test_attempts_lowering_the_limit_makes_the_next_failure_final",
+    "test_attempts_are_counted_only_while_a_limit_is_set",
+    "test_attempts_command_takes_one_to_a_hundred_or_zero",
     # commands.py
     "test_newline_after_command",
     "test_reject_message_without_link",
@@ -89,6 +99,7 @@ _VERIFICATION = (
     "test_expiry_removes_the_member",
     "test_expiry_is_silent_when_announcements_are_off",
     "test_success_deletes_both_messages_and_announces",
+    "test_success_announcement_is_deleted_after_its_lifetime",
     "test_success_keeps_the_join_message_when_asked",
     "test_success_with_a_custom_message",
     "test_success_is_silent_when_announcements_are_off",
@@ -367,6 +378,21 @@ def saves_refused():
         sql("DROP TRIGGER refuse ON configs; DROP FUNCTION refuse();")
 
 
+def challenge_ids():
+    """Link IDs that have a record, oldest record first.
+
+    Only hashes are stored, so the IDs are read from the messages the bot sent.
+    """
+    texts = [c["params"]["text"] for c in http("/")["calls"] if c["method"] == "sendMessage"]
+    links = set(re.findall(r"\?actid=([^\s\"<&]+)", "\n".join(texts)))
+    if not links:
+        return []
+    values = ",".join(f"({_quote(link)})" for link in links)
+    return sql(f"SELECT l.link FROM (VALUES {values}) AS l(link) JOIN verify v "
+               "ON v.challenge_hash = hmac(l.link, :'hk', 'sha256') "
+               f"WHERE v.group_id={GROUP} ORDER BY v.id;").split()
+
+
 # --- the web pages ---
 
 def member_link(provider):
@@ -468,4 +494,3 @@ def wait_polls(count=3):
 
 phrase = _pending("the blocked-phrase list")
 translated = _pending("the translations")
-challenge_ids = _pending("reading link IDs (they are stored only as hashes)")

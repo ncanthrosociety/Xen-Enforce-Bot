@@ -169,6 +169,8 @@ def test_name_is_literal_in_custom_announcement():
 # --- Expiry and success (verification time, removal, announcements) -------------------------
 
 KICKED_ANNOUNCEMENT = "Alice was removed from the chat because they failed to verify."
+# What the new program says when the member can rejoin.
+KICKED_TEMPORARY = "Alice was removed from the chat -- if they're not a bot, they can rejoin in two minutes."
 VERIFIED_ANNOUNCEMENT = "Alice has successfully completed verification."
 
 
@@ -191,8 +193,9 @@ def verify_on_the_page():
     assert VERIFIED in submit("hcaptcha", "good-token", actid=challenge_ids()[-1])
 
 
-@differs("Q2", legacy="Running out of time bans permanently",
-         rust="Running out of time bans for 2 minutes (until an admin sets an attempt limit)")
+@differs("Q2", legacy="Running out of time bans permanently, and says they failed to verify",
+         rust="Running out of time bans for 2 minutes and says they can rejoin (until an admin sets "
+              "an attempt limit)")
 def test_expiry_removes_the_member():
     joined, welcome = join_and_wait()
     let_the_time_run_out()
@@ -205,7 +208,7 @@ def test_expiry_removes_the_member():
         assert length is not None and 100 <= length <= 140, bans()
     assert removal_causes() == ["VERIFYEXPIRE"], removal_causes()
     wait_for("both messages deleted", lambda: {joined["message_id"], welcome} <= set(deletions()))
-    expect_sent(KICKED_ANNOUNCEMENT)
+    expect_sent(KICKED_ANNOUNCEMENT if TARGET_NAME == "legacy" else KICKED_TEMPORARY)
     assert verify_rows() == 0
 
 
@@ -215,7 +218,7 @@ def test_expiry_is_silent_when_announcements_are_off():
     wait_for("the ban", lambda: bans(), timeout=60)
     wait_for("both messages deleted", lambda: {joined["message_id"], welcome} <= set(deletions()))
     wait_polls()
-    assert not [t for t in sent() if KICKED_ANNOUNCEMENT in t], sent()
+    assert not [t for t in sent() if "removed from the chat" in t], sent()
 
 
 def test_success_deletes_both_messages_and_announces():
@@ -225,6 +228,18 @@ def test_success_deletes_both_messages_and_announces():
     wait_for("both messages deleted", lambda: {joined["message_id"], welcome} <= set(deletions()))
     assert verified_flags(ALICE["id"]) == (True, False)
     assert bans() == [], bans()
+
+
+def test_success_announcement_is_deleted_after_its_lifetime():
+    join_and_wait()
+    verify_on_the_page()
+    expect_sent(VERIFIED_ANNOUNCEMENT)
+    announcement = message_id_of(VERIFIED_ANNOUNCEMENT)
+    wait_for("the announcement to be queued", lambda: announcement in cleanup_entries())
+    assert announcement not in deletions(), "deleted before its lifetime was up"
+    age_cleanup()
+    wait_for("the announcement to be deleted", lambda: announcement in deletions())
+    wait_for("the entry to be removed", lambda: announcement not in cleanup_entries())
 
 
 def test_success_keeps_the_join_message_when_asked():

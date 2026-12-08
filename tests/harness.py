@@ -1,4 +1,5 @@
 """Shared helpers for the scenarios: the fake services, common steps and the chosen target."""
+import functools
 import json
 import os
 import re
@@ -7,7 +8,7 @@ import time
 import urllib.parse
 
 import targets
-from support import GROUP, fetch, http, state, wait_for
+from support import GROUP, Pending, fetch, http, state, wait_for
 
 TARGET_NAME = os.environ.get("TARGET", "legacy")
 target = targets.load(TARGET_NAME)
@@ -107,6 +108,16 @@ def differs(ident, legacy, rust):
         DIFFERENCES.append((ident, test.__name__, legacy, rust))
         return test
     return mark
+
+
+def new_only(test):
+    """For a scenario about a new feature: pending on the current bot, never passed."""
+    @functools.wraps(test)
+    def run():
+        if TARGET_NAME == "legacy":
+            raise Pending("a new feature the current bot does not have")
+        test()
+    return run
 
 
 def ask(command):

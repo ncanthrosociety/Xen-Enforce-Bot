@@ -44,6 +44,8 @@ KEEP=1 ./tests/run.sh          leave the stack running afterwards
 
 ## Pending scenarios
 
+A scenario about a new feature is marked `@new_only` and reported `PENDING` on the current bot.
+
 A target names the scenarios that wait for a part not built yet (`WAITING`); those are reported
 `PENDING`, every other scenario is run, and a name that no longer exists stops the run. An operation a target cannot do yet raises `Pending`. Pending is not a pass: the final
 line counts passed, failed and pending separately. `scenarios/data.py` holds storage
