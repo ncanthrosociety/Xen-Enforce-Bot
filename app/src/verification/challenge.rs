@@ -10,6 +10,21 @@ use crate::telegram::{Message, ParseMode, User};
 /// old bot count (UTF-16).
 pub const MINIMUM_WELCOME_LENGTH: usize = 10;
 
+/// Why `text` cannot be a group's own welcome, as the reply to give; `None` if it can.
+pub fn welcome_problem(text: &str) -> Option<&'static str> {
+    if !text.contains("%ACTURL") {
+        Some("config/messageHelp")
+    } else if !is_long_enough(text) {
+        Some("config/messageTooShort")
+    } else {
+        None
+    }
+}
+
+fn is_long_enough(text: &str) -> bool {
+    text.encode_utf16().count() > MINIMUM_WELCOME_LENGTH
+}
+
 /// The last join handler: whoever no filter removed is challenged.
 pub struct Challenge {
     /// The verification page's address, with `%s` where the link ID goes.
@@ -63,7 +78,7 @@ async fn send_welcome(context: &Context<'_>, member: &User, url: &str) -> Option
     let name = mention_name(member);
     let minutes = context.settings.verifydelay.to_string();
     let custom = &context.settings.verifyask;
-    if custom.encode_utf16().count() > MINIMUM_WELCOME_LENGTH
+    if is_long_enough(custom)
         && let Some(sent) = send_formatted(context, &name, |name| {
             fill_welcome(custom, name, url, &minutes)
         })

@@ -44,26 +44,12 @@ _VERIFICATION = (
     "test_attempts_command_takes_one_to_a_hundred_or_zero",
     # commands.py
     "test_newline_after_command",
-    "test_reject_message_without_link",
-    "test_reject_message_too_short",
-    "test_reject_message_with_bad_html",
-    "test_accepted_message_is_previewed",
-    "test_failed_save_is_not_confirmed",
-    "test_anonymous_admin_can_set_the_message",
-    "test_other_bots_and_channels_cannot_run_commands",
     "test_verify_time_command",
     "test_number_commands_with_negative_values",
-    "test_setmessage_without_text",
     "test_commands_addressed_to_this_bot",
     "test_command_addressed_in_another_letter_case",
     # polling.py
     "test_non_admin_cannot_change_settings",
-    # robustness.py
-    "test_setmessage_first_from_new_group",
-    "test_bot_keeps_working_after_an_error",
-    # settings.py
-    "test_cyrillic_and_emoji_round_trip",
-    "test_accented_message_is_stored_correctly",
     # verification.py
     "test_xeverify_join_message",
     "test_xeverify_member_added_by_someone_else",

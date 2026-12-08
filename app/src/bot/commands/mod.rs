@@ -1,4 +1,6 @@
-//! Reading a command out of a message.
+//! The chat commands, and reading one out of a message.
+
+pub mod set_message;
 
 /// A message that looks like a command: its first word, and what follows.
 #[derive(Debug, PartialEq, Eq)]
