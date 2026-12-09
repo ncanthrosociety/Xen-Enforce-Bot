@@ -37,16 +37,8 @@ for name, value in (("XEB_TEST_ADMIN_USER", ADMIN[0]), ("XEB_TEST_ADMIN_PASSWORD
 # at all.
 _MODERATION = (
     # commands.py
-    "test_every_filter_can_be_switched_on_and_off",
-    "test_filter_names_in_any_letter_case",
-    "test_filter_commands_need_a_name",
-    "test_unknown_filter_names_are_refused",
-    "test_attack_mode_commands",
-    "test_smartdetect_filter",
-    "test_filter_change_that_cannot_be_saved",
     "test_media_time_command",
     "test_language_command",
-    "test_replies_use_the_groups_language",
     "test_invalidate_rereads_settings",
     "test_non_admins_are_refused",
     # join_filters.py
@@ -92,7 +84,6 @@ _MODERATION = (
     "test_cyrillic_name_in_filter_reply",
     "test_settings_cleanup_deletes_replies_after_their_lifetime",
     "test_settings_every_language_confirms_in_its_own_words",
-    "test_settings_missing_translations_fall_back_to_english",
 )
 WAITING = dict.fromkeys(_MODERATION, "moderation")
 

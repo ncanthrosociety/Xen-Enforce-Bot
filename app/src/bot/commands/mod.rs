@@ -1,5 +1,7 @@
 //! The chat commands, and reading one out of a message.
 
+pub mod attack_mode;
+pub mod filters;
 pub mod set_max_attempts;
 pub mod set_message;
 pub mod set_verify_time;

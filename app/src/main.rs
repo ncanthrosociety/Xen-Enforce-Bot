@@ -143,6 +143,8 @@ fn hooks(endpoint: &str) -> Hooks {
     let mut hooks = Hooks::default();
     #[cfg(feature = "test-hooks")]
     xeb::bot::test_hooks::add(&mut hooks);
+    // Its join filters come before the challenge.
+    xeb::moderation::add(&mut hooks);
     xeb::verification::add(&mut hooks, endpoint);
     hooks.job(xeb::cleanup::Sweeper);
     hooks
