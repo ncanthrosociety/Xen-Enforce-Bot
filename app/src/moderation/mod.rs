@@ -1,10 +1,14 @@
 //! The filters a group can switch on, and the commands that switch them.
 
 mod join;
+mod message;
 
 use crate::bot::commands::attack_mode::AttackModeSwitch;
 use crate::bot::commands::filters::FilterSwitch;
-use crate::bot::{Hooks, VerifiedHandler};
+use crate::bot::{Context, Hooks, VerifiedHandler};
+use crate::clock::now;
+use crate::store::UserId;
+use crate::telegram::Ban;
 
 /// What this module does when a member verifies.
 pub fn verified_handlers() -> Vec<Box<dyn VerifiedHandler>> {
@@ -15,8 +19,24 @@ pub fn verified_handlers() -> Vec<Box<dyn VerifiedHandler>> {
 /// come before the challenge.
 pub fn add(hooks: &mut Hooks) {
     join::add(hooks);
+    message::add(hooks);
     hooks.command(FilterSwitch::ENABLE);
     hooks.command(FilterSwitch::DISABLE);
     hooks.command(AttackModeSwitch::ENABLE);
     hooks.command(AttackModeSwitch::DISABLE);
+}
+
+/// Bans, and records why. False if Telegram did not accept the ban, so nothing may be claimed.
+async fn ban_and_record(context: &Context<'_>, user: UserId, ban: Ban, cause: &str) -> bool {
+    let group = context.group();
+    let client = &context.services.client;
+    // A refusal is logged by the client.
+    if client.ban_member(group, user, ban).await.is_err() {
+        return false;
+    }
+    let store = &context.services.store;
+    if let Err(error) = store.record_removal(user, group, cause, now()).await {
+        tracing::warn!(%group, %error, "a removal cannot be recorded");
+    }
+    true
 }

@@ -5,12 +5,24 @@ use std::pin::Pin;
 use std::time::Duration;
 
 use crate::bot::{Job, Services, VerifiedHandler};
-use crate::clock::every;
+use crate::clock::{every, now};
 use crate::shutdown::Shutdown;
+use crate::store::GroupId;
 
 /// How long the bot's temporary messages stay in the chat.
 pub const LIFETIME_SECONDS: i32 = 30;
 const PERIOD: Duration = Duration::from_secs(30);
+
+/// Queues a message to be deleted once its time is up.
+pub async fn later(services: &Services, group: GroupId, message_id: i64) {
+    let queued = services
+        .store
+        .schedule_cleanup(group, message_id, now(), LIFETIME_SECONDS)
+        .await;
+    if let Err(error) = queued {
+        tracing::warn!(%group, %error, "a message cannot be queued for deletion");
+    }
+}
 
 /// Deletes every message that is due at `now`, and forgets it **whether or not Telegram
 /// accepts the deletion**: a message that cannot be deleted never will be.

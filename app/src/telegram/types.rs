@@ -4,6 +4,7 @@
 use std::fmt;
 
 use serde::Deserialize;
+use serde::de::IgnoredAny;
 
 use crate::store::{GroupId, UserId};
 
@@ -37,6 +38,11 @@ pub struct Message {
     pub sender_chat: Option<Chat>,
     pub text: Option<String>,
     pub new_chat_members: Option<Vec<User>>,
+    // Only whether a message carries these matters, not what they are.
+    pub photo: Option<IgnoredAny>,
+    pub video: Option<IgnoredAny>,
+    pub video_note: Option<IgnoredAny>,
+    pub document: Option<IgnoredAny>,
     /// The message this one answers.
     pub reply_to_message: Option<Box<Message>>,
 }

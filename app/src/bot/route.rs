@@ -15,13 +15,15 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::task::Poll;
 
+use tokio::sync::OnceCell;
+
 use super::commands::{self, Invocation};
 use super::errors::{self, guard};
 use super::{Handler, Incoming};
 use crate::i18n::Translations;
 use crate::settings::Groups;
 use crate::shutdown::Shutdown;
-use crate::store::{GroupId, GroupSettings, Store, Verification};
+use crate::store::{GroupId, GroupSettings, Store, StoreError, Verification};
 use crate::telegram::{Client, Message, User};
 
 /// The version and contact address the bot introduces itself with.
@@ -55,11 +57,50 @@ pub struct Context<'a> {
     /// Set by a join filter that muted the member, so the challenge records it. Each member who
     /// joins starts with it unset.
     pub muted: AtomicBool,
+    /// Filled by [`Context::sender_record`].
+    record: OnceCell<Option<Verification>>,
 }
 
 impl Context<'_> {
     pub fn group(&self) -> GroupId {
         self.message.chat.id
+    }
+
+    /// The sender's verification record in this group, read at most once for a message.
+    pub async fn sender_record(&self) -> Result<Option<&Verification>, StoreError> {
+        let Some(sender) = &self.message.from else {
+            return Ok(None);
+        };
+        let record = self
+            .record
+            .get_or_try_init(|| {
+                self.services
+                    .store
+                    .latest_verification(sender.id, self.group())
+            })
+            .await?;
+        Ok(record.as_ref())
+    }
+
+    /// Deletes the message being handled. A refusal is already logged by the client.
+    pub async fn delete(&self) {
+        let _ = self
+            .services
+            .client
+            .delete_message(self.group(), self.message.message_id)
+            .await;
+    }
+
+    /// Sends a plain message that is deleted again after a while.
+    pub async fn say_for_a_while(&self, text: &str) {
+        let sent = self
+            .services
+            .client
+            .send_message(self.group(), text, None)
+            .await;
+        if let Ok(sent) = sent {
+            crate::cleanup::later(self.services, self.group(), sent.message_id).await;
+        }
     }
 
     /// A text in the group's language.
@@ -189,6 +230,7 @@ impl Router {
                 message: context.message,
                 settings: context.settings.clone(),
                 muted: AtomicBool::new(false),
+                record: OnceCell::new(),
             };
             if member.id == self.me.id {
                 self.introduce(context).await;
@@ -330,6 +372,7 @@ impl Handler for Router {
             message,
             settings: incoming.settings.clone(),
             muted: AtomicBool::new(false),
+            record: OnceCell::new(),
         };
         let anonymous_admin = message.is_from_anonymous_admin();
         let person = !anonymous_admin && message.from.as_ref().is_some_and(|from| !from.is_bot);
