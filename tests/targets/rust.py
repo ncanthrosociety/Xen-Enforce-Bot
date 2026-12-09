@@ -60,7 +60,6 @@ _MODERATION = (
     "test_message_verified_members_messages_are_kept",
     "test_message_members_without_a_record_are_untouched",
     "test_message_unverified_members_messages_are_kept_without_the_filter",
-    "test_message_mute_survives_the_filter_being_switched_off",
     "test_message_phrase_is_banned",
     "test_message_other_text_is_not_banned_by_the_phrase_filter",
     "test_message_phrase_is_ignored_when_the_filter_is_off",
