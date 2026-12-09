@@ -242,6 +242,71 @@ async fn a_verification_that_cannot_be_saved_is_not_confirmed() {
     assert!(!bot.record(BOB).await.verified);
 }
 
+impl Bot {
+    /// (verify time, maximum attempts)
+    async fn numbers(&self) -> (i32, Option<i32>) {
+        let settings = self.services.groups.get(GROUP).await.unwrap();
+        (settings.verifydelay, settings.max_attempts)
+    }
+}
+
+#[tokio::test]
+async fn the_verify_time_is_a_whole_number_of_at_least_one() {
+    let bot = Bot::new().await;
+    assert!(bot.reply("/xesetverifytime").await.starts_with("Invalid"));
+    for bad in ["0", "-1", "1.5", "soon", "2147483648"] {
+        assert_eq!(
+            bot.reply(&format!("/xesetverifytime {bad}")).await,
+            format!("I couldn't understand the value {bad}, it should be a number.")
+        );
+    }
+    assert_eq!(bot.numbers().await.0, 30);
+    assert_eq!(
+        bot.reply("/xesetverifytime 1").await,
+        "Successfully changed the verification time to 1 minutes."
+    );
+    assert_eq!(bot.numbers().await.0, 1);
+}
+
+#[tokio::test]
+async fn the_attempt_limit_is_from_one_to_a_hundred_or_off() {
+    let bot = Bot::new().await;
+    assert!(bot.reply("/xesetmaxattempts").await.starts_with("Invalid"));
+    for (number, said, stored) in [
+        ("1", "banned for good the first time", Some(1)),
+        ("2", "Members now have 2 attempts", Some(2)),
+        ("100", "Members now have 100 attempts", Some(100)),
+        ("101", "from 1 to 100", Some(100)),
+        ("-1", "from 1 to 100", Some(100)),
+        ("1.5", "from 1 to 100", Some(100)),
+        ("many", "from 1 to 100", Some(100)),
+        ("0", "The attempt limit is off.", None),
+    ] {
+        let reply = bot.reply(&format!("/xesetmaxattempts {number}")).await;
+        assert!(reply.contains(said), "{number}: {reply}");
+        assert_eq!(bot.numbers().await.1, stored, "{number}");
+    }
+}
+
+#[tokio::test]
+async fn a_number_that_cannot_be_saved_is_not_confirmed() {
+    let bot = Bot::new().await;
+    bot.services.groups.get(GROUP).await.unwrap();
+    let pool = raw_pool(&bot.settings).await;
+    pool.execute(
+        "CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS \
+         $$ BEGIN RAISE EXCEPTION 'test refusal'; END $$; \
+         CREATE TRIGGER refuse BEFORE UPDATE ON configs FOR EACH ROW EXECUTE FUNCTION refuse()",
+    )
+    .await
+    .unwrap();
+    for command in ["/xesetverifytime 5", "/xesetmaxattempts 5"] {
+        let reply = bot.reply(command).await;
+        assert!(reply.contains("couldn't save"), "{command}: {reply}");
+    }
+    assert_eq!(bot.numbers().await, (30, None));
+}
+
 #[tokio::test]
 async fn an_accepted_preview_is_saved_with_its_line_breaks() {
     let bot = Bot::new().await;

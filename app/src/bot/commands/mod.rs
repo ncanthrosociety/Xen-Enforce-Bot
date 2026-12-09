@@ -1,7 +1,30 @@
 //! The chat commands, and reading one out of a message.
 
+pub mod set_max_attempts;
 pub mod set_message;
+pub mod set_verify_time;
 pub mod verify;
+
+use crate::bot::Context;
+use crate::store::StoreError;
+
+/// Says what became of a change: `done` only if it was saved.
+async fn confirm(
+    context: &Context<'_>,
+    saved: Result<bool, StoreError>,
+    done: &str,
+    args: &[&str],
+) {
+    let reply = match saved {
+        Ok(true) => context.text(done, args),
+        Ok(false) => context.text("config/somethingWrong", &[]),
+        Err(error) => {
+            tracing::warn!(group = %context.group(), %error, "cannot save a setting");
+            context.text("config/somethingWrong", &[])
+        }
+    };
+    context.say(&reply).await;
+}
 
 /// A message that looks like a command: its first word, and what follows.
 #[derive(Debug, PartialEq, Eq)]

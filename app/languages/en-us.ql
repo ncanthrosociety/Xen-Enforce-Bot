@@ -45,6 +45,10 @@ config/messageHelp|The attribute %ACTURL must appear in this message. You can al
 config/messageSet|The join message has been successfully changed.
 config/messageTooShort|That join message is too short. Please write more than 10 characters, including %ACTURL.
 config/messageRejected|Telegram rejected that message, so the join message was not changed: {0}
+config/maxAttemptsSet|Members now have {0} attempts to verify before they are banned for good.
+config/maxAttemptsOne|Members who run out of time are now banned for good the first time.
+config/maxAttemptsOff|The attempt limit is off. Members who run out of time can try again.
+config/maxAttemptsInvalid|Please give a whole number from 1 to 100, or 0 to remove the limit.
 
 #FEATURES
 feature/attackOn|Attack mode ENABLED. No new members will be accepted.

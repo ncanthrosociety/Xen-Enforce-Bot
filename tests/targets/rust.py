@@ -34,23 +34,8 @@ for name, value in (("XEB_TEST_ADMIN_USER", ADMIN[0]), ("XEB_TEST_ADMIN_PASSWORD
     os.environ.setdefault(name, value)
 
 # Scenarios that wait for a module, by name: a module takes its names out as it is built, and a
-# scenario not named here is run. One that needs both waits for moderation, which is built after
-# verification. Some of these would "pass" today only because nothing happens at all.
-_VERIFICATION = (
-    # attempts.py
-    "test_attempts_lowering_the_limit_makes_the_next_failure_final",
-    "test_attempts_are_counted_only_while_a_limit_is_set",
-    "test_attempts_command_takes_one_to_a_hundred_or_zero",
-    # commands.py
-    "test_newline_after_command",
-    "test_verify_time_command",
-    "test_number_commands_with_negative_values",
-    "test_commands_addressed_to_this_bot",
-    "test_command_addressed_in_another_letter_case",
-    # polling.py
-    "test_non_admin_cannot_change_settings",
-    # verification.py
-)
+# scenario not named here is run. Some of these would "pass" today only because nothing happens
+# at all.
 _MODERATION = (
     # commands.py
     "test_every_filter_can_be_switched_on_and_off",
@@ -110,7 +95,7 @@ _MODERATION = (
     "test_settings_every_language_confirms_in_its_own_words",
     "test_settings_missing_translations_fall_back_to_english",
 )
-WAITING = {**dict.fromkeys(_VERIFICATION, "verification"), **dict.fromkeys(_MODERATION, "moderation")}
+WAITING = dict.fromkeys(_MODERATION, "moderation")
 
 BOOLEANS = {"attackmode", "phraseban", "kicknohandle", "kicknoicons", "kickblacklisted",
             "kickunverifiedmedia", "verifyannounce", "verifymute", "mediadelay",

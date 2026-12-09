@@ -1,6 +1,6 @@
 //! `/xesetmessage <text>`: the group's own welcome message.
 
-use super::Invocation;
+use super::{Invocation, confirm};
 use crate::bot::{Command, Context, Task};
 use crate::store::TextSetting;
 use crate::telegram::{ParseMode, TelegramError};
@@ -55,15 +55,7 @@ impl Command for SetMessage {
                 .groups
                 .set_text(context.group(), TextSetting::VerifyAsk, text)
                 .await;
-            let reply = match saved {
-                Ok(true) => "config/messageSet",
-                Ok(false) => "config/somethingWrong",
-                Err(error) => {
-                    tracing::warn!(group = %context.group(), %error, "cannot save the welcome message");
-                    "config/somethingWrong"
-                }
-            };
-            context.say(&context.text(reply, &[])).await;
+            confirm(context, saved, "config/messageSet", &[]).await;
             Ok(())
         })
     }
