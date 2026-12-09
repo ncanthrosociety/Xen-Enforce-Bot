@@ -42,12 +42,6 @@ _MODERATION = (
     "test_invalidate_rereads_settings",
     "test_non_admins_are_refused",
     # join_filters.py
-    "test_join_attack_mode_removes_new_members",
-    "test_join_without_a_handle_is_removed",
-    "test_join_with_a_handle_passes_the_handle_filter",
-    "test_join_without_a_photo_is_removed_and_recorded",
-    "test_join_attack_mode_wins_over_the_other_filters",
-    "test_join_no_handle_wins_over_no_photo",
     "test_join_muted_member_is_still_challenged",
     # media_filters.py
     "test_media_early_photo_is_removed",
@@ -74,15 +68,9 @@ _MODERATION = (
     "test_message_phrase_is_ignored_when_the_filter_is_off",
     "test_message_phrase_applies_to_members_without_a_record",
     # polling.py
-    "test_member_without_profile_photo_is_removed_when_filter_is_on",
-    "test_member_with_profile_photo_is_not_removed",
-    "test_failed_photo_lookup",
     # robustness.py
-    "test_error_in_filter",
     "test_updates_sent_while_stopped_are_processed",
     # settings.py
-    "test_cyrillic_name_in_filter_reply",
-    "test_settings_cleanup_deletes_replies_after_their_lifetime",
     "test_settings_every_language_confirms_in_its_own_words",
 )
 WAITING = dict.fromkeys(_MODERATION, "moderation")

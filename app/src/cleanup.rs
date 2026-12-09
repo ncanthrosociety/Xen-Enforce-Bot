@@ -8,6 +8,8 @@ use crate::bot::{Job, Services, VerifiedHandler};
 use crate::clock::every;
 use crate::shutdown::Shutdown;
 
+/// How long the bot's temporary messages stay in the chat.
+pub const LIFETIME_SECONDS: i32 = 30;
 const PERIOD: Duration = Duration::from_secs(30);
 
 /// Deletes every message that is due at `now`, and forgets it **whether or not Telegram

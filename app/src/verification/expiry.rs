@@ -4,9 +4,9 @@
 use std::num::NonZeroU32;
 use std::time::Duration;
 
-use super::success::ANNOUNCEMENT_SECONDS;
 use super::text::mention_name;
 use crate::bot::{HandlerError, Services};
+use crate::cleanup::LIFETIME_SECONDS;
 use crate::i18n::Translations;
 use crate::store::Verification;
 use crate::telegram::Ban;
@@ -86,7 +86,7 @@ pub(super) async fn finish(
     if let Ok(sent) = services.client.send_message(group, text.trim(), None).await {
         services
             .store
-            .schedule_cleanup(group, sent.message_id, now, ANNOUNCEMENT_SECONDS)
+            .schedule_cleanup(group, sent.message_id, now, LIFETIME_SECONDS)
             .await?;
     }
     Ok(())

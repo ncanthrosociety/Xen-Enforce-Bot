@@ -3,12 +3,11 @@
 use super::text::{escape_html, mention_name};
 use crate::bot::errors::{self, guard};
 use crate::bot::{HandlerError, Services, VerifiedHandler};
+use crate::cleanup::LIFETIME_SECONDS;
 use crate::i18n::Translations;
 use crate::store::{GroupSettings, Verification};
 use crate::telegram::ParseMode;
 
-/// How long the bot's announcements stay in the chat.
-pub(super) const ANNOUNCEMENT_SECONDS: i32 = 30;
 /// A group's own success message is used only if it is longer than this (UTF-16).
 const MINIMUM_MESSAGE_LENGTH: usize = 2;
 
@@ -72,7 +71,7 @@ async fn announce(
     {
         services
             .store
-            .schedule_cleanup(group, sent.message_id, now, ANNOUNCEMENT_SECONDS)
+            .schedule_cleanup(group, sent.message_id, now, LIFETIME_SECONDS)
             .await?;
     }
     Ok(())
