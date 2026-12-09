@@ -12,7 +12,7 @@ use std::time::Duration;
 pub use poll::{Handler, Incoming};
 pub use route::{
     Command, Context, Flow, HandlerError, Hooks, Job, JoinHandler, MessageHandler, Router,
-    Services, Task, VerifiedHandler,
+    Services, Task, Verified, VerifiedHandler,
 };
 
 use crate::settings::Groups;

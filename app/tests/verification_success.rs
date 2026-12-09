@@ -13,7 +13,7 @@ use common::{migrated_store_and_settings, raw_pool};
 use serde_json::{Value, json};
 use sqlx::Executor;
 use tokio::net::TcpListener;
-use xeb::bot::{Handler, Hooks, Router, Services, Task, VerifiedHandler};
+use xeb::bot::{Handler, Hooks, Router, Services, Task, Verified, VerifiedHandler};
 use xeb::config::Settings;
 use xeb::crypto::Secret;
 use xeb::settings::Groups;
@@ -252,7 +252,7 @@ impl VerifiedHandler for Notes {
         _: &'a Services,
         record: &'a Verification,
         _: &'a GroupSettings,
-    ) -> Task<'a, ()> {
+    ) -> Task<'a, Verified> {
         Box::pin(async move {
             self.0.lock().unwrap().push((record.user, record.muted));
             panic!("after noting")

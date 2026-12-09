@@ -2,9 +2,14 @@
 
 mod join;
 
-use crate::bot::Hooks;
 use crate::bot::commands::attack_mode::AttackModeSwitch;
 use crate::bot::commands::filters::FilterSwitch;
+use crate::bot::{Hooks, VerifiedHandler};
+
+/// What this module does when a member verifies.
+pub fn verified_handlers() -> Vec<Box<dyn VerifiedHandler>> {
+    vec![Box::new(join::Unmute)]
+}
 
 /// Registers what this module does. **Call it before `verification::add`**: its join filters
 /// come before the challenge.

@@ -2,7 +2,7 @@
 
 use super::text::{escape_html, mention_name};
 use crate::bot::errors::{self, guard};
-use crate::bot::{HandlerError, Services, VerifiedHandler};
+use crate::bot::{HandlerError, Services, Verified, VerifiedHandler};
 use crate::cleanup::LIFETIME_SECONDS;
 use crate::i18n::Translations;
 use crate::store::{GroupSettings, Verification};
@@ -19,7 +19,21 @@ pub(super) async fn finish(
 ) -> Result<(), HandlerError> {
     let group = record.group_id;
     let settings = services.groups.get(group).await?;
-    // Claimed before anything is done, so nothing is ever announced twice.
+    // Before the claim, so what cannot be done yet is tried again.
+    let mut later = false;
+    for handler in verified {
+        match guard(|| handler.verified(services, record, &settings)).await {
+            Ok(Verified::Done) => {}
+            Ok(Verified::TryAgainLater) => later = true,
+            Err(failure) => {
+                errors::report(group, handler.name(), failure);
+            }
+        }
+    }
+    if later {
+        return Ok(());
+    }
+    // Claimed before anything is said or deleted, so nothing is ever announced twice.
     if !services.store.claim_success(record.id).await? {
         return Ok(());
     }
@@ -31,11 +45,6 @@ pub(super) async fn finish(
         && let Some(join) = record.join_message_id
     {
         let _ = services.client.delete_message(group, join).await;
-    }
-    for handler in verified {
-        if let Err(failure) = guard(|| handler.verified(services, record, &settings)).await {
-            errors::report(group, handler.name(), failure);
-        }
     }
     if settings.verifyannounce {
         announce(services, record, &settings, now).await?;

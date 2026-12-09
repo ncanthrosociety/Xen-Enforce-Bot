@@ -78,14 +78,18 @@ impl Store {
     pub async fn create_verification(&self, new: &NewVerification<'_>) -> Result<i64, StoreError> {
         let mut transaction = self.pool.begin().await?;
         // Delete: $1 user id, $2 hash key, $3 group.
-        sqlx::query(
-            "DELETE FROM verify WHERE user_hash = hmac($1::text, $2::text, 'sha256') AND group_id = $3",
+        let replaced: Vec<bool> = sqlx::query_scalar(
+            "DELETE FROM verify WHERE user_hash = hmac($1::text, $2::text, 'sha256') AND group_id = $3 \
+             RETURNING muted",
         )
         .bind(new.user.0.to_string())
         .bind(self.keys.hash.expose())
         .bind(new.group)
-        .execute(&mut *transaction)
+        .fetch_all(&mut *transaction)
         .await?;
+        // Telegram keeps a restriction when a member leaves and comes back, so a mute not yet
+        // lifted is carried to the new record.
+        let muted = new.muted || replaced.contains(&true);
         // Insert: $1 encryption key, $2 hash key, $3 user id, $4 group, $5 link id, $6 created,
         // $7 expires, $8 muted, $9 message id, $10 join message id.
         let id = sqlx::query_scalar(
@@ -103,7 +107,7 @@ impl Store {
         .bind(new.challenge)
         .bind(new.created_at)
         .bind(new.expires_at)
-        .bind(new.muted)
+        .bind(muted)
         .bind(new.message_id)
         .bind(new.join_message_id)
         .fetch_one(&mut *transaction)

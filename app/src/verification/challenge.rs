@@ -1,10 +1,12 @@
 //! Challenging a new member: a welcome with their own link, and a record with a time limit.
 
+use std::sync::atomic::Ordering;
+
 use super::text::{escape_html, fill_welcome, mention_name};
-use crate::bot::{Context, Flow, JoinHandler, Task};
+use crate::bot::{Context, Flow, HandlerError, JoinHandler, Task};
 use crate::clock::now;
 use crate::store::NewVerification;
-use crate::telegram::{Message, ParseMode, User};
+use crate::telegram::{Ban, Message, ParseMode, Permissions, User};
 
 /// A group's own welcome is used only if it is longer than this, counted as Telegram and the
 /// old bot count (UTF-16).
@@ -44,32 +46,61 @@ impl JoinHandler for Challenge {
 
     fn joined<'a>(&'a self, context: &'a Context<'a>, member: &'a User) -> Task<'a, Flow> {
         Box::pin(async move {
-            // Asked of the database before anything is sent, so a link that could not be
-            // saved is not handed out when the database is already gone.
-            let link = context.services.store.new_link_id().await?;
-            let url = self.endpoint.replace("%s", &link);
-            let Some(welcome) = send_welcome(context, member, &url).await else {
-                // Without a link the member cannot verify, so they must not be put on a timer.
-                tracing::warn!(group = %context.group(), "No challenge could be delivered");
-                return Ok(Flow::Continue);
-            };
-            let now = now();
-            context
-                .services
-                .store
-                .create_verification(&NewVerification {
-                    user: member.id,
-                    group: context.group(),
-                    challenge: &link,
-                    created_at: now,
-                    expires_at: now + i64::from(context.settings.verifydelay) * 60,
-                    muted: false,
-                    message_id: Some(welcome.message_id),
-                    join_message_id: Some(context.message.message_id),
-                })
-                .await?;
+            let muted = context.muted.load(Ordering::Relaxed);
+            let recorded = self.challenge(context, member, muted).await;
+            // Without a record nothing would ever lift the mute.
+            if muted && !matches!(recorded, Ok(true)) {
+                // A refusal is logged by the client.
+                let _ = context
+                    .services
+                    .client
+                    .restrict_member(
+                        context.group(),
+                        member.id,
+                        Permissions::EVERYTHING,
+                        Ban::Permanent,
+                    )
+                    .await;
+            }
+            recorded?;
             Ok(Flow::Continue)
         })
+    }
+}
+
+impl Challenge {
+    /// Sends the welcome and records the member; false if no welcome could be delivered.
+    async fn challenge(
+        &self,
+        context: &Context<'_>,
+        member: &User,
+        muted: bool,
+    ) -> Result<bool, HandlerError> {
+        // Asked of the database before anything is sent, so a link that could not be
+        // saved is not handed out when the database is already gone.
+        let link = context.services.store.new_link_id().await?;
+        let url = self.endpoint.replace("%s", &link);
+        let Some(welcome) = send_welcome(context, member, &url).await else {
+            // Without a link the member cannot verify, so they must not be put on a timer.
+            tracing::warn!(group = %context.group(), "No challenge could be delivered");
+            return Ok(false);
+        };
+        let now = now();
+        context
+            .services
+            .store
+            .create_verification(&NewVerification {
+                user: member.id,
+                group: context.group(),
+                challenge: &link,
+                created_at: now,
+                expires_at: now + i64::from(context.settings.verifydelay) * 60,
+                muted,
+                message_id: Some(welcome.message_id),
+                join_message_id: Some(context.message.message_id),
+            })
+            .await?;
+        Ok(true)
     }
 }
 

@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 use std::future::{Future, poll_fn};
 use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::task::Poll;
 
 use super::commands::{self, Invocation};
@@ -51,6 +52,9 @@ pub struct Context<'a> {
     pub update_id: i64,
     pub message: &'a Message,
     pub settings: Arc<GroupSettings>,
+    /// Set by a join filter that muted the member, so the challenge records it. Each member who
+    /// joins starts with it unset.
+    pub muted: AtomicBool,
 }
 
 impl Context<'_> {
@@ -92,7 +96,16 @@ pub trait Command: Send + Sync {
     fn run<'a>(&'a self, context: &'a Context<'a>, command: &'a Invocation<'a>) -> Task<'a, ()>;
 }
 
-/// Runs when a member who verified is being dealt with.
+/// Whether a verification can be finished now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verified {
+    Done,
+    /// Leave the record as it is; the next check asks again.
+    TryAgainLater,
+}
+
+/// Runs when a member who verified is being dealt with, before the record is marked as dealt
+/// with. It may run again for the same record, so it must not mind that.
 pub trait VerifiedHandler: Send + Sync {
     fn name(&self) -> &'static str;
     fn verified<'a>(
@@ -100,7 +113,7 @@ pub trait VerifiedHandler: Send + Sync {
         services: &'a Services,
         record: &'a Verification,
         settings: &'a GroupSettings,
-    ) -> Task<'a, ()>;
+    ) -> Task<'a, Verified>;
 }
 
 /// Work that goes on beside polling, until a stop is requested.
@@ -169,6 +182,14 @@ impl Router {
 
     async fn new_members(&self, context: &Context<'_>, members: &[User]) {
         for member in members {
+            // What the filters note about one member does not carry over to the next.
+            let context = &Context {
+                services: context.services,
+                update_id: context.update_id,
+                message: context.message,
+                settings: context.settings.clone(),
+                muted: AtomicBool::new(false),
+            };
             if member.id == self.me.id {
                 self.introduce(context).await;
             }
@@ -308,6 +329,7 @@ impl Handler for Router {
             update_id: incoming.update_id,
             message,
             settings: incoming.settings.clone(),
+            muted: AtomicBool::new(false),
         };
         let anonymous_admin = message.is_from_anonymous_admin();
         let person = !anonymous_admin && message.from.as_ref().is_some_and(|from| !from.is_bot);
