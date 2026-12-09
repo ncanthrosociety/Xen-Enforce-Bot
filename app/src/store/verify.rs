@@ -204,13 +204,15 @@ impl Store {
         Ok(done.rows_affected() == 1)
     }
 
-    /// An administrator vouches for a member: verified and trusted. Returns whether a record changed.
+    /// An administrator vouches for a member: verified and trusted, and their failures are
+    /// forgotten, both or neither. Returns whether a record changed.
     pub async fn verify_member(
         &self,
         user: UserId,
         group: GroupId,
         now: i64,
     ) -> Result<bool, StoreError> {
+        let mut transaction = self.pool.begin().await?;
         // $1 hash key, $2 now, $3 user id, $4 group.
         let done = sqlx::query(
             "UPDATE verify SET verified = true, trusted = true, verified_at = COALESCE(verified_at, $2) \
@@ -220,8 +222,19 @@ impl Store {
         .bind(now)
         .bind(user.0.to_string())
         .bind(group)
-        .execute(&self.pool)
+        .execute(&mut *transaction)
         .await?;
+        // $1 user id, $2 hash key, $3 group.
+        sqlx::query(
+            "DELETE FROM verify_attempts \
+             WHERE user_hash = hmac($1::text, $2::text, 'sha256') AND group_id = $3",
+        )
+        .bind(user.0.to_string())
+        .bind(self.keys.hash.expose())
+        .bind(group)
+        .execute(&mut *transaction)
+        .await?;
+        transaction.commit().await?;
         Ok(done.rows_affected() > 0)
     }
 

@@ -37,6 +37,8 @@ pub struct Message {
     pub sender_chat: Option<Chat>,
     pub text: Option<String>,
     pub new_chat_members: Option<Vec<User>>,
+    /// The message this one answers.
+    pub reply_to_message: Option<Box<Message>>,
 }
 
 impl Message {

@@ -17,7 +17,7 @@ use xeb::bot::{Handler, Hooks, Incoming, Router, Services};
 use xeb::config::Settings;
 use xeb::crypto::Secret;
 use xeb::settings::Groups;
-use xeb::store::GroupId;
+use xeb::store::{GroupId, NewVerification, UserId, Verification};
 use xeb::telegram::{Client, Message};
 
 const GROUP: GroupId = GroupId(-1009999);
@@ -125,6 +125,121 @@ impl Bot {
         let settings = self.services.groups.get(GROUP).await.unwrap();
         settings.verifyask.clone()
     }
+}
+
+const BOB: i64 = 777_777_001;
+
+fn person(id: i64, name: &str) -> Value {
+    json!({"id": id, "first_name": name})
+}
+
+/// A message replied to, with these extra fields.
+fn replied(extra: Value) -> Value {
+    let mut message = json!({"message_id": 40, "chat": {"id": GROUP.0}});
+    for (name, value) in extra.as_object().unwrap() {
+        message[name] = value.clone();
+    }
+    json!({"reply_to_message": message})
+}
+
+impl Bot {
+    async fn challenged(&self, user: i64) {
+        let link = format!("link-{user}-0000000000000000000000");
+        self.services
+            .store
+            .create_verification(&NewVerification {
+                user: UserId(user),
+                group: GROUP,
+                challenge: &link,
+                created_at: 1000,
+                expires_at: 2000,
+                muted: false,
+                message_id: Some(10),
+                join_message_id: Some(11),
+            })
+            .await
+            .unwrap();
+        self.services
+            .store
+            .add_failure(UserId(user), GROUP)
+            .await
+            .unwrap();
+    }
+
+    async fn record(&self, user: i64) -> Verification {
+        let store = &self.services.store;
+        let found = store.latest_verification(UserId(user), GROUP).await;
+        found.unwrap().expect("no record")
+    }
+
+    async fn failures(&self, user: i64) -> i32 {
+        let store = &self.services.store;
+        store.failures(UserId(user), GROUP).await.unwrap()
+    }
+
+    async fn xeverify(&self, reply_to: Value) -> Vec<String> {
+        let sent = self.send("/xeverify", replied(reply_to)).await;
+        sent.into_iter().map(|(text, _)| text).collect()
+    }
+}
+
+#[tokio::test]
+async fn the_author_of_the_message_replied_to_is_verified_and_trusted() {
+    let bot = Bot::new().await;
+    bot.challenged(BOB).await;
+    let said = bot
+        .xeverify(json!({"from": person(BOB, "<Bo>"), "text": "hi"}))
+        .await;
+    assert_eq!(said, ["<Bo> has been verified."]);
+    let record = bot.record(BOB).await;
+    assert!(record.verified && record.trusted && !record.notified);
+    assert_eq!(bot.failures(BOB).await, 0);
+}
+
+#[tokio::test]
+async fn every_member_a_join_message_announces_is_verified_not_who_added_them() {
+    let bot = Bot::new().await;
+    bot.challenged(BOB).await;
+    bot.challenged(5).await;
+    let said = bot
+        .xeverify(json!({
+            "from": person(5, "Adder"),
+            "new_chat_members": [person(BOB, "Bo"), person(6, "Cy")]
+        }))
+        .await;
+    assert_eq!(
+        said,
+        [
+            "Bo has been verified.",
+            "There is no verification on record for Cy."
+        ]
+    );
+    assert!(bot.record(BOB).await.verified);
+    assert!(!bot.record(5).await.verified);
+    assert_eq!(bot.failures(5).await, 1);
+}
+
+#[tokio::test]
+async fn it_has_to_be_a_reply() {
+    let bot = Bot::new().await;
+    assert_eq!(
+        bot.reply("/xeverify").await,
+        "You must reply to a message to use this function."
+    );
+}
+
+#[tokio::test]
+async fn a_verification_that_cannot_be_saved_is_not_confirmed() {
+    let bot = Bot::new().await;
+    bot.challenged(BOB).await;
+    let pool = raw_pool(&bot.settings).await;
+    pool.execute("ALTER TABLE verify_attempts RENAME TO attempts_gone")
+        .await
+        .unwrap();
+    let said = bot.xeverify(json!({"from": person(BOB, "Bo")})).await;
+    assert!(said[0].contains("couldn't save"), "{said:?}");
+    // Both or neither.
+    assert!(!bot.record(BOB).await.verified);
 }
 
 #[tokio::test]

@@ -38,7 +38,6 @@ for name, value in (("XEB_TEST_ADMIN_USER", ADMIN[0]), ("XEB_TEST_ADMIN_PASSWORD
 # verification. Some of these would "pass" today only because nothing happens at all.
 _VERIFICATION = (
     # attempts.py
-    "test_attempts_xeverify_resets_the_count",
     "test_attempts_lowering_the_limit_makes_the_next_failure_final",
     "test_attempts_are_counted_only_while_a_limit_is_set",
     "test_attempts_command_takes_one_to_a_hundred_or_zero",
@@ -51,10 +50,6 @@ _VERIFICATION = (
     # polling.py
     "test_non_admin_cannot_change_settings",
     # verification.py
-    "test_xeverify_join_message",
-    "test_xeverify_member_added_by_someone_else",
-    "test_xeverify_with_nothing_to_verify",
-    "test_xeverify_without_a_reply",
 )
 _MODERATION = (
     # commands.py
