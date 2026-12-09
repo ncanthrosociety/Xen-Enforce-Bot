@@ -58,6 +58,10 @@ the bot can be stopped while the pages are in use: `web` (which cannot reach Tel
 (`compose.rust.control.yaml`). It is built with `test-hooks`. Since the bot holds each request for
 updates open, `wait_polls` asks the fake to answer early and waits until the bot has been idle.
 
+`./tests/rust.sh` also takes one member through the running program: a join, a verification on
+the page, then another join that runs out of time. The links are read from the sent welcomes, and
+they, the member's ID and name must be in no log.
+
 ## The Rust program's web pages
 
 `TARGET=rust ./tests/run.sh web` runs the web scenarios through real nginx against the Rust

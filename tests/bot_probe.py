@@ -2,7 +2,11 @@
 
   bot_probe.py reset [JSON options]      only while the program is stopped: update ids start over
   bot_probe.py say TEXT                  a member's message
-  bot_probe.py join NAME                 a member joins
+  bot_probe.py join NAME [ID]            a member joins, in message ID
+  bot_probe.py welcome N                 waits until the bot has sent N welcomes, and prints the
+                                         newest one's link ID and message ID
+  bot_probe.py called METHOD KEY=PART..  waits until Telegram accepted a call of METHOD whose
+                                         parameter KEY holds PART, for each pair
   bot_probe.py replies N                 waits until the bot has tried to send N error replies,
                                          no more follow, and prints their tags
   bot_probe.py pending N                 waits until N updates are unconfirmed
@@ -12,6 +16,7 @@
 The member's ID and words are searched for in every log afterwards.
 """
 import json
+import re
 import sys
 import time
 import urllib.request
@@ -49,13 +54,35 @@ def replies():
             if c["method"] == "sendMessage" and "ran into an error" in c["params"]["text"]]
 
 
+def accepted(method):
+    return [c for c in call()["calls"] if c["method"] == method and c["ok"]]
+
+
+def welcomes():
+    found = []
+    for one in accepted("sendMessage"):
+        link = re.search(r"\?actid=([0-9a-f]{32})", one["params"]["text"])
+        if link:
+            found.append((link.group(1), one["message_id"]))
+    return found
+
+
 command, argument = sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else ""
 if command == "reset":
     wait("the fake", lambda: call("/_reset", json.loads(argument or "{}")) == {})
 elif command == "say":
     push(text=argument)
 elif command == "join":
-    push(new_chat_members=[dict(MEMBER, first_name=argument)])
+    extra = {"message_id": int(sys.argv[3])} if len(sys.argv) > 3 else {}
+    push(new_chat_members=[dict(MEMBER, first_name=argument)], **extra)
+elif command == "welcome":
+    wait(f"{argument} welcomes", lambda: len(welcomes()) >= int(argument))
+    print(*welcomes()[-1])
+elif command == "called":
+    wanted = [pair.split("=", 1) for pair in sys.argv[3:]]
+    wait(f"{argument} with {sys.argv[3:]}", lambda: any(
+        all(key in one["params"] and part in one["params"][key] for key, part in wanted)
+        for one in accepted(argument)))
 elif command == "replies":
     wanted = int(argument)
     wait(f"{wanted} error replies", lambda: len(replies()) >= wanted)

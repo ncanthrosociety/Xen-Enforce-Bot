@@ -2,9 +2,8 @@
 
 The program serves the pages and runs the bot in one process; here it runs twice, so the bot can
 be stopped on its own (see compose.rust.control.yaml). It is built with `test-hooks` so that it
-can be made to fail on purpose. So far the bot connects, routes and
-survives errors but has no commands or filters. Every scenario that needs one of the modules still
-to come is named in WAITING. Those, and any operation not available yet, are reported as pending
+can be made to fail on purpose. New members are challenged, verified and removed, but there are no
+filters yet. Every scenario that needs one of the modules still to come is named in WAITING. Those, and any operation not available yet, are reported as pending
 and never as passed.
 """
 import contextlib

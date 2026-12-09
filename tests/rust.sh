@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Checks the Rust program in containers: formatting, clippy with warnings as errors, tests
 # against a real PostgreSQL, a real database outage, the program behind nginx with a fake
-# Telegram (outages and a kill included), and a search of every log for secrets.
+# Telegram (outages, a kill, and a member joining, verifying and running out of time), and a
+# search of every log for secrets and user data.
 # Needs only Docker.
 #
 #   ./tests/rust.sh              everything above
@@ -33,6 +34,7 @@ SECRETS=(
     web-link-8f3b6a1c9d2e4075 tok-3c8e1f7a5d9b2046
     123456:test-bot-token-9f8e7d6c5b4a private-words-3b9d1e7a
     654321:test-stack-token-2a7c4e9b1d36 bot-words-5c1e9a7f2d64 777123456
+    xetest-fail-join member-name-8d2f4a6c
 )
 
 WORK="$(mktemp -d)"
@@ -252,6 +254,7 @@ SQL
     bot pending 1 || fail "the join was confirmed while the database was down"
     "${COMPOSE[@]}" up -d --wait database >/dev/null 2>&1
     bot replies 3 >/dev/null || fail "the held join was not handled after the database came back"
+    bot welcome 1 >/dev/null || fail "the held join did not end in a welcome"
     web_running || fail "the program ended during the database outage"
 
     # Killed in the middle of an update: Telegram does not send it again. The fake holds the
@@ -268,6 +271,42 @@ SQL
     bot polled "$before" || fail "the bot did not start again"
     bot replies 1 >/dev/null || fail "the update that was killed ran again"
     web_log | grep -qF '[error ' || fail "the program's log holds no tagged error, so searching it proves little"
+    # --- A member's whole life in the running program: join, verify on the page, run out of time.
+    NAME=member-name-8d2f4a6c
+    docker stop "$WEB_ID" >/dev/null
+    bot reset "{\"member_name\": \"$NAME\"}"
+    docker start "$WEB_ID" >/dev/null
+    bot polled 0 || fail "the bot did not start for the member's life"
+    "${COMPOSE[@]}" restart nginx >/dev/null 2>&1
+    pages_load "before the member joins"
+    # The link IDs come from the welcomes, and join the values no log may hold.
+    take_link() {   # take_link <how many welcomes so far>: sets MEMBER_LINK and WELCOME
+        MEMBER_LINK= WELCOME=
+        read -r MEMBER_LINK WELCOME <<<"$(bot welcome "$1")"
+        if [ "${#MEMBER_LINK}" -eq 32 ]; then
+            SECRETS+=("$MEMBER_LINK")
+        else
+            fail "no welcome with a link for join $1"
+        fi
+    }
+    bot join "$NAME" 501
+    take_link 1
+    expect 200 "the page for the member's link" GET "/verify/index.php?actid=$MEMBER_LINK"
+    expect 200 "the member verifying" POST /verify/verify.php "actid=$MEMBER_LINK&h-captcha-response=good-token"
+    bot called sendMessage "text=$NAME has successfully completed verification." \
+        || fail "the verification was not announced"
+    bot called deleteMessage "message_id=$WELCOME" || fail "the welcome was not deleted"
+    bot called deleteMessage message_id=501 || fail "the join message was not deleted"
+    bot join "$NAME" 502
+    take_link 2
+    "${COMPOSE[@]}" exec -T database psql -q -U "$XEB_TEST_ADMIN_USER" -d xeb -v ON_ERROR_STOP=1 \
+        -c "UPDATE verify SET expires_at = 1 WHERE NOT verified AND group_id = -1009999" >/dev/null \
+        || fail "ending the member's time"
+    bot called banChatMember user_id=777123456 until_date= || fail "the member was not removed for a while"
+    bot called sendMessage "text=$NAME was removed from the chat" "text=rejoin in two minutes" \
+        || fail "the removal was not announced"
+    bot called deleteMessage "message_id=$WELCOME" || fail "the second welcome was not deleted"
+    web_running || fail "the program ended during the member's life"
     docker run --rm --entrypoint ls xeb-parity /etc/ssl/certs/ca-certificates.crt >/dev/null \
         || fail "the program's image has no trusted certificates"
 else
