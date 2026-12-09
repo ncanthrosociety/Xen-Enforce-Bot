@@ -65,7 +65,7 @@ impl Command for FilterSwitch {
             } else {
                 "config/featureDisabled"
             };
-            confirm(context, saved, done, &[&wanted]).await;
+            confirm(context, saved, &context.text(done, &[&wanted])).await;
             Ok(())
         })
     }

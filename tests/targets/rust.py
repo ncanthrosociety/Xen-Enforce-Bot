@@ -2,9 +2,7 @@
 
 The program serves the pages and runs the bot in one process; here it runs twice, so the bot can
 be stopped on its own (see compose.rust.control.yaml). It is built with `test-hooks` so that it
-can be made to fail on purpose. New members are challenged, verified and removed, but there are no
-filters yet. Every scenario that needs one of the modules still to come is named in WAITING. Those, and any operation not available yet, are reported as pending
-and never as passed.
+can be made to fail on purpose.
 """
 import contextlib
 import os
@@ -16,7 +14,7 @@ import time
 import urllib.request
 
 import support
-from support import GROUP, Pending, fetch, http, state, wait_for
+from support import GROUP, fetch, http, state, wait_for
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP = os.path.join(HERE, "..", "app")
@@ -32,23 +30,9 @@ for name, value in (("XEB_TEST_ADMIN_USER", ADMIN[0]), ("XEB_TEST_ADMIN_PASSWORD
                     ("XEB_TEST_APP_USER", APP_ACCOUNT[0]), ("XEB_TEST_APP_PASSWORD", APP_ACCOUNT[1])):
     os.environ.setdefault(name, value)
 
-# Scenarios that wait for a module, by name: a module takes its names out as it is built, and a
-# scenario not named here is run. Some of these would "pass" today only because nothing happens
-# at all.
-_MODERATION = (
-    # commands.py
-    "test_media_time_command",
-    "test_language_command",
-    "test_invalidate_rereads_settings",
-    "test_non_admins_are_refused",
-    # join_filters.py
-    # polling.py
-    # robustness.py
-    "test_updates_sent_while_stopped_are_processed",
-    # settings.py
-    "test_settings_every_language_confirms_in_its_own_words",
-)
-WAITING = dict.fromkeys(_MODERATION, "moderation")
+# Scenarios that wait for something not built yet, by name. A name here is reported pending;
+# one that no longer exists stops the run.
+WAITING = {}
 
 BOOLEANS = {"attackmode", "phraseban", "kicknohandle", "kicknoicons", "kickblacklisted",
             "kickunverifiedmedia", "verifyannounce", "verifymute", "mediadelay",
@@ -103,12 +87,6 @@ def _value(column, value):
     if column in BOOLEANS:
         return "true" if str(value) in ("1", "true") else "false"
     return str(int(value))
-
-
-def _pending(what):
-    def operation(*args, **kwargs):
-        raise Pending(f"{what} is not available in the rust target yet")
-    return operation
 
 
 # --- the stack: the database and the program's own migrate command ---
@@ -379,4 +357,12 @@ def phrase():
         return listed.readline().strip()
 
 
-translated = _pending("the translations")
+def translated(language, key):
+    """A text from the program's own translations, or None if the language lacks it."""
+    folder = os.path.join(APP, "languages")
+    name = next(f for f in sorted(os.listdir(folder)) if f.startswith(language + "-"))
+    with open(os.path.join(folder, name), encoding="utf-8-sig", errors="replace") as texts:
+        for line in texts:
+            if line.startswith(key + "|"):
+                return line.rstrip("\r\n").split("|", 1)[1]
+    return None

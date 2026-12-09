@@ -7,6 +7,9 @@ pub use message::{PhraseFileError, Phrases};
 
 use crate::bot::commands::attack_mode::AttackModeSwitch;
 use crate::bot::commands::filters::FilterSwitch;
+use crate::bot::commands::invalidate::Invalidate;
+use crate::bot::commands::set_language::SetLanguage;
+use crate::bot::commands::set_media_time::SetMediaTime;
 use crate::bot::{Context, Hooks, VerifiedHandler};
 use crate::clock::now;
 use crate::store::UserId;
@@ -26,6 +29,9 @@ pub fn add(hooks: &mut Hooks, phrases: Phrases) {
     hooks.command(FilterSwitch::DISABLE);
     hooks.command(AttackModeSwitch::ENABLE);
     hooks.command(AttackModeSwitch::DISABLE);
+    hooks.command(SetMediaTime);
+    hooks.command(SetLanguage);
+    hooks.command(Invalidate);
 }
 
 /// Bans, and records why. False if Telegram did not accept the ban, so nothing may be claimed.

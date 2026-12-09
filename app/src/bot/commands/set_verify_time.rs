@@ -31,7 +31,8 @@ impl Command for SetVerifyTime {
                 .set_number(context.group(), NumberSetting::VerifyDelay, minutes)
                 .await;
             let minutes = minutes.to_string();
-            confirm(context, saved, "config/kicktimeChanged", &[&minutes]).await;
+            let done = context.text("config/kicktimeChanged", &[&minutes]);
+            confirm(context, saved, &done).await;
             Ok(())
         })
     }

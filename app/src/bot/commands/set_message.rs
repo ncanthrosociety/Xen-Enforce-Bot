@@ -55,7 +55,7 @@ impl Command for SetMessage {
                 .groups
                 .set_text(context.group(), TextSetting::VerifyAsk, text)
                 .await;
-            confirm(context, saved, "config/messageSet", &[]).await;
+            confirm(context, saved, &context.text("config/messageSet", &[])).await;
             Ok(())
         })
     }

@@ -38,7 +38,8 @@ impl Command for SetMaxAttempts {
                 1 => "config/maxAttemptsOne",
                 _ => "config/maxAttemptsSet",
             };
-            confirm(context, saved, key, &[&number.to_string()]).await;
+            let done = context.text(key, &[&number.to_string()]);
+            confirm(context, saved, &done).await;
             Ok(())
         })
     }

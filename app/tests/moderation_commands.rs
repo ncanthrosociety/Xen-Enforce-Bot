@@ -191,3 +191,48 @@ async fn a_switch_that_cannot_be_saved_is_not_confirmed() {
     }
     assert_eq!(bot.switches().await, before);
 }
+
+#[tokio::test]
+async fn the_media_time_is_a_whole_number_of_hours_from_nothing() {
+    let bot = Bot::new().await;
+    assert!(bot.reply("/xesetmediatime").await.starts_with("Invalid"));
+    for bad in ["-1", "1.5", "later"] {
+        assert_eq!(
+            bot.reply(&format!("/xesetmediatime {bad}")).await,
+            format!("I couldn't understand the value {bad}, it should be a number.")
+        );
+    }
+    assert_eq!(bot.group().await.mediadelaytime, 30);
+    assert_eq!(
+        bot.reply("/xesetmediatime 0").await,
+        "Successfully changed the media delay to 0 hours."
+    );
+    assert_eq!(bot.group().await.mediadelaytime, 0);
+}
+
+#[tokio::test]
+async fn the_language_is_one_there_is_and_is_confirmed_in_it() {
+    let bot = Bot::new().await;
+    assert!(bot.reply("/xesetlang").await.starts_with("Invalid"));
+    assert_eq!(
+        bot.reply("/xesetlang XX").await,
+        "Sorry, I don't support the language 'xx' yet."
+    );
+    assert_eq!(bot.group().await.language, "en");
+    let reply = bot.reply("/xesetlang DE").await;
+    assert!(reply.contains("Deutsch"), "{reply}");
+    assert_eq!(bot.group().await.language, "de");
+}
+
+#[tokio::test]
+async fn invalidating_reads_the_settings_again() {
+    let bot = Bot::new().await;
+    assert_eq!(bot.group().await.verifydelay, 30);
+    let pool = raw_pool(&bot.settings).await;
+    pool.execute("UPDATE configs SET verifydelay = 5")
+        .await
+        .unwrap();
+    assert_eq!(bot.group().await.verifydelay, 30);
+    assert!(bot.reply("/xeinvalidate").await.starts_with("DEVEL01:"));
+    assert_eq!(bot.group().await.verifydelay, 5);
+}

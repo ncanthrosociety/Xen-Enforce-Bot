@@ -37,7 +37,7 @@ impl Command for AttackModeSwitch {
             } else {
                 "feature/attackOff"
             };
-            confirm(context, saved, done, &[]).await;
+            confirm(context, saved, &context.text(done, &[])).await;
             Ok(())
         })
     }
