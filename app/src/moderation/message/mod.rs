@@ -3,13 +3,17 @@
 mod early_media;
 mod media_delay;
 mod mute;
+mod phrase_ban;
+
+pub use phrase_ban::{PhraseFileError, Phrases};
 
 use crate::bot::{Context, Hooks};
 use crate::store::{StoreError, Verification};
 
 /// **The order the filters run in.** One that removes the sender ends it; one that only deletes
 /// the message does not.
-pub(super) fn add(hooks: &mut Hooks) {
+pub(super) fn add(hooks: &mut Hooks, phrases: Phrases) {
+    hooks.on_any_message(phrase_ban::PhraseBan(phrases));
     hooks.on_any_message(mute::DeleteUnverified);
     hooks.on_any_message(early_media::EarlyMedia);
     hooks.on_any_message(media_delay::MediaDelay);

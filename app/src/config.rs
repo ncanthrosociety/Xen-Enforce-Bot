@@ -204,6 +204,8 @@ pub struct BotSettings {
     pub api_base: Option<String>,
     /// The verification link, with `%s` where the link ID goes.
     pub endpoint: String,
+    /// The file of blocked phrases, if there is one.
+    pub phrases_file: Option<String>,
 }
 
 impl BotSettings {
@@ -218,6 +220,7 @@ impl BotSettings {
                 token: Secret::new(token),
                 api_base: get("TGAPIBase"),
                 endpoint,
+                phrases_file: get("XEB_PHRASES_FILE"),
             }),
             (token, endpoint) => {
                 let missing = [

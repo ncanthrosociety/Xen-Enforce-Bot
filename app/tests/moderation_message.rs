@@ -17,6 +17,7 @@ use tokio::net::TcpListener;
 use xeb::bot::{Handler, Hooks, Incoming, Router, Services};
 use xeb::config::Settings;
 use xeb::crypto::Secret;
+use xeb::moderation::Phrases;
 use xeb::settings::Groups;
 use xeb::store::{Flag, GroupId, NewVerification, NumberSetting, UserId};
 use xeb::telegram::{Client, Message};
@@ -98,7 +99,10 @@ impl Bot {
         let me = serde_json::from_value(json!({"id": 1, "is_bot": true, "username": "TestBot"}))
             .unwrap();
         let mut hooks = Hooks::default();
-        xeb::moderation::add(&mut hooks);
+        xeb::moderation::add(
+            &mut hooks,
+            Phrases::from_lines("zebra-quartz invented phrase"),
+        );
         Bot {
             router: Router::new(hooks, services.clone(), me),
             services,
@@ -313,4 +317,44 @@ async fn a_record_that_cannot_be_read_gets_nobody_removed_or_deleted() {
         .await
         .unwrap();
     assert!(bot.post(text("see http://x")).await.is_empty());
+}
+
+const BLOCKED: &str = "Buy my ZEBRA-QUARTZ Invented Phrase now http://x";
+const BANNED: &str = "sendMessage Permanently banned the member with ID 21520579 for posting a \
+                      blocked phrase. Admins: if this was a mistake, please report it to \
+                      contact@ncanthrosociety.com.";
+
+#[tokio::test]
+async fn a_blocked_phrase_bans_for_good_before_the_other_filters() {
+    // With a record that has not verified, and with none.
+    for challenged in [true, false] {
+        let bot = Bot::new(&[Flag::PhraseBan, Flag::KickUnverifiedMedia, Flag::MediaDelay]).await;
+        if challenged {
+            bot.challenged().await;
+        }
+        assert_eq!(
+            bot.post(text(BLOCKED)).await,
+            ["banChatMember for good", BANNED, DELETED]
+        );
+        assert_eq!(bot.causes().await, ["KICKSPAMPHRASE"]);
+    }
+}
+
+#[tokio::test]
+async fn other_text_or_the_filter_off_bans_nobody() {
+    let bot = Bot::new(&[Flag::PhraseBan]).await;
+    assert!(bot.post(text("zebra quartz")).await.is_empty());
+    let bot = Bot::new(&[]).await;
+    assert!(bot.post(text(BLOCKED)).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_refused_phrase_ban_still_deletes_the_message_and_claims_nothing() {
+    let bot = Bot::new(&[Flag::PhraseBan]).await;
+    bot.telegram.lock().unwrap().refuse = vec!["banChatMember"];
+    assert_eq!(
+        bot.post(text(BLOCKED)).await,
+        ["banChatMember for good", DELETED]
+    );
+    assert!(bot.causes().await.is_empty());
 }

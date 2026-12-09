@@ -42,11 +42,6 @@ _MODERATION = (
     "test_invalidate_rereads_settings",
     "test_non_admins_are_refused",
     # join_filters.py
-    # message_filters.py
-    "test_message_phrase_is_banned",
-    "test_message_other_text_is_not_banned_by_the_phrase_filter",
-    "test_message_phrase_is_ignored_when_the_filter_is_off",
-    "test_message_phrase_applies_to_members_without_a_record",
     # polling.py
     # robustness.py
     "test_updates_sent_while_stopped_are_processed",
@@ -378,5 +373,10 @@ def wait_polls(count=3):
 
 # --- not available yet ---
 
-phrase = _pending("the blocked-phrase list")
+def phrase():
+    """A blocked phrase: invented, and given to the program in the test stack."""
+    with open(os.path.join(HERE, "phrases.txt"), encoding="utf-8") as listed:
+        return listed.readline().strip()
+
+
 translated = _pending("the translations")

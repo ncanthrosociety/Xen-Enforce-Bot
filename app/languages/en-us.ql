@@ -53,6 +53,7 @@ config/maxAttemptsInvalid|Please give a whole number from 1 to 100, or 0 to remo
 #FEATURES
 feature/attackOn|Attack mode ENABLED. No new members will be accepted.
 feature/attackOff|Attack mode DISABLED. New joins will no longer be kicked.
+feature/phraseBan/userBanned|Permanently banned the member with ID {0} for posting a blocked phrase. Admins: if this was a mistake, please report it to contact@ncanthrosociety.com.
 feature/attackMode/userKicked|{0} was removed from the chat -- attack mode is enabled, no new joins are accepted.
 
 feature/kickNoIcons/userKicked|{0} was removed from the chat as they don't have any icons and 'kicknoicons' is turned on.

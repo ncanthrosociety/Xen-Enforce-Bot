@@ -70,7 +70,7 @@ impl Bot {
         let me = serde_json::from_value(json!({"id": 1, "is_bot": true, "username": "TestBot"}))
             .unwrap();
         let mut hooks = Hooks::default();
-        xeb::moderation::add(&mut hooks);
+        xeb::moderation::add(&mut hooks, Default::default());
         Bot {
             router: Router::new(hooks, services.clone(), me),
             services,

@@ -82,9 +82,12 @@ services:
     image: xeb-parity
     profiles: [web]
     command: ["serve"]
+    # An invented phrase, for the phrase-ban checks.
+    volumes: ["./phrases.txt:/etc/xeb/phrases.txt:ro"]
     environment:
       <<: *program-environment
       XEB_LISTEN: 0.0.0.0:8080
+      XEB_PHRASES_FILE: /etc/xeb/phrases.txt
       # Always the fake Telegram, with a made-up token: never the real bot.
       # Looked for in every log.
       TGAPIKey: 654321:test-stack-token-2a7c4e9b1d36

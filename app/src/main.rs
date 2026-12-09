@@ -6,6 +6,7 @@ use clap::{Parser, Subcommand};
 use xeb::bot::errors::install_panic_hook;
 use xeb::bot::{self, BotError, Hooks, Router, Services};
 use xeb::config::{BotSettings, Settings, WebSettings};
+use xeb::moderation::Phrases;
 use xeb::settings::Groups;
 use xeb::shutdown::Shutdown;
 use xeb::store::{KeyInit, Store};
@@ -77,6 +78,7 @@ async fn serve_all() -> Result<(), String> {
             return Err(problems.join("\n"));
         }
     };
+    let phrases = Phrases::load(bot.phrases_file.as_deref()).map_err(|e| e.to_string())?;
     let store = Store::connect(&settings).await.map_err(|e| e.to_string())?;
     store.require_keys().await.map_err(|e| e.to_string())?;
     if bot.api_base.is_some() {
@@ -113,7 +115,7 @@ async fn serve_all() -> Result<(), String> {
     let mut bot = tokio::spawn(bot::run(
         client,
         groups,
-        move |me| Router::new(hooks(&endpoint), services, me),
+        move |me| Router::new(hooks(&endpoint, phrases), services, me),
         shutdown.clone(),
     ));
     // Whichever ends first, for whatever reason, the other is asked to stop and waited for.
@@ -138,13 +140,13 @@ async fn serve_all() -> Result<(), String> {
     }
 }
 
-/// What the bot does. The moderation module's join filters go before the challenge.
-fn hooks(endpoint: &str) -> Hooks {
+/// What the bot does.
+fn hooks(endpoint: &str, phrases: Phrases) -> Hooks {
     let mut hooks = Hooks::default();
     #[cfg(feature = "test-hooks")]
     xeb::bot::test_hooks::add(&mut hooks);
     // Its join filters come before the challenge.
-    xeb::moderation::add(&mut hooks);
+    xeb::moderation::add(&mut hooks, phrases);
     xeb::verification::add(&mut hooks, endpoint);
     hooks.job(xeb::cleanup::Sweeper);
     hooks
