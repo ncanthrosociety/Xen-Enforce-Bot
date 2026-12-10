@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Checks the Rust program in containers: formatting, clippy with warnings as errors, tests
 # against a real PostgreSQL, a real database outage, the program behind nginx with a fake
-# Telegram (outages, a kill, and a member joining, verifying and running out of time), and a
-# search of every log for secrets and user data.
+# Telegram (outages, a kill, a member joining, verifying and running out of time, a mute and a
+# blocked phrase), and a search of every log for secrets and user data.
 # Needs only Docker.
 #
 #   ./tests/rust.sh              everything above
@@ -35,6 +35,7 @@ SECRETS=(
     123456:test-bot-token-9f8e7d6c5b4a private-words-3b9d1e7a
     654321:test-stack-token-2a7c4e9b1d36 bot-words-5c1e9a7f2d64 777123456
     xetest-fail-join member-name-8d2f4a6c
+    posted-words-4a8c2e6f zebra-quartz
 )
 
 WORK="$(mktemp -d)"
@@ -307,6 +308,28 @@ SQL
         || fail "the removal was not announced"
     bot called deleteMessage "message_id=$WELCOME" || fail "the second welcome was not deleted"
     web_running || fail "the program ended during the member's life"
+    # --- The filters in the running program: a mute until verified, then a blocked phrase. ---
+    for filter in verifymute phraseban; do
+        bot say "/xenablefilter $filter"
+        bot called sendMessage "text=enabled the feature '$filter'" || fail "$filter was not switched on"
+    done
+    bot join "$NAME" 503
+    take_link 3
+    bot called restrictChatMember user_id=777123456 'permissions="can_send_messages":false' \
+        || fail "the joiner was not muted"
+    bot say "posted-words-4a8c2e6f" 504
+    bot called deleteMessage message_id=504 || fail "the unverified member's message was not deleted"
+    expect 200 "the muted member verifying" POST /verify/verify.php "actid=$MEMBER_LINK&h-captcha-response=good-token"
+    bot called restrictChatMember user_id=777123456 'permissions="can_send_messages":true' \
+        || fail "the mute was not lifted"
+    bot called deleteMessage message_id=503 || fail "the muted member's join message was not deleted"
+    # The invented phrase the test stack is given, in other letter case.
+    bot say "posted-words-4a8c2e6f ZEBRA-quartz Invented Phrase" 505
+    bot called banChatMember user_id=777123456 until_date || fail "the phrase did not ban for good"
+    bot called sendMessage "text=banned the member with ID 777123456 for posting a blocked phrase" \
+        || fail "the phrase ban was not announced"
+    bot called deleteMessage message_id=505 || fail "the message with the phrase was not deleted"
+    web_running || fail "the program ended while filtering"
     docker run --rm --entrypoint ls xeb-parity /etc/ssl/certs/ca-certificates.crt >/dev/null \
         || fail "the program's image has no trusted certificates"
 else

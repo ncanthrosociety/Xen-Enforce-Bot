@@ -60,7 +60,10 @@ updates open, `wait_polls` asks the fake to answer early and waits until the bot
 
 `./tests/rust.sh` also takes one member through the running program: a join, a verification on
 the page, then another join that runs out of time. The links are read from the sent welcomes, and
-they, the member's ID and name must be in no log.
+they, the member's ID and name must be in no log. Then it switches on `verifymute` and
+`phraseban`: a muted joiner's message is deleted, verifying lifts the mute, and a message with the
+invented phrase in `phrases.txt` bans for good. Neither the phrase nor the words posted may be
+in a log.
 
 ## The Rust program's web pages
 
