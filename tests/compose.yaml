@@ -22,8 +22,11 @@ services:
     command: python -I -u /fake/fake_telegram.py
     volumes:
       - ./fake_telegram.py:/fake/fake_telegram.py:ro
+      # Holds a certificate made by the test run (see targets/legacy.py).
+      - ${TEST_CERT_DIR:-.}:/certs:ro
     ports:
       - "127.0.0.1::8081"
+      - "127.0.0.1::8443"
 
   php:
     build:
@@ -38,8 +41,8 @@ services:
       XEN_HCAPTCHA_SECRET: test-secret
       XEN_RECAPTCHA_SITEKEY: ${TEST_RECAPTCHA_SITEKEY-test-sitekey}
       XEN_RECAPTCHA_SECRET: ${TEST_RECAPTCHA_SECRET-test-secret}
-      XEN_HCAPTCHA_VERIFY_URL: http://telegram:8081/captcha/hcaptcha
-      XEN_RECAPTCHA_VERIFY_URL: http://telegram:8081/captcha/recaptcha
+      XEN_HCAPTCHA_VERIFY_URL: ${TEST_CAPTCHA_BASE:-http://telegram:8081/captcha}/hcaptcha
+      XEN_RECAPTCHA_VERIFY_URL: ${TEST_CAPTCHA_BASE:-http://telegram:8081/captcha}/recaptcha
     volumes:
       - ../frontend/src:/var/www/html:ro
 
@@ -66,4 +69,4 @@ services:
       APIEndpoint: https://verify.example.org/?actid=%s
     volumes:
       # A command that always fails, to exercise error reporting.
-      - ./forced_error.lua:/app/xen/commands/zz_forced_error.lua:ro
+      - ./targets/legacy_forced_error.lua:/app/xen/commands/zz_forced_error.lua:ro
