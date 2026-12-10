@@ -1,0 +1,100 @@
+# The new program (`xeb`) with PostgreSQL. Steps are in docs/DEPLOYMENT.md.
+#
+# Expects the same external `nginx-proxy` network as the old stack: that proxy handles HTTPS
+# and routes by VIRTUAL_HOST. Nothing here publishes a port.
+#
+# Its own project name, so its containers and volumes are never the old stack's.
+name: xeb
+
+services:
+  database:
+    image: postgres:18.7-alpine
+    restart: unless-stopped
+    # Logging that could expose user data or keys is off.
+    command:
+      - postgres
+      - -c
+      - log_statement=none
+      - -c
+      - log_min_duration_statement=-1
+      - -c
+      - log_parameter_max_length=0
+      - -c
+      - log_parameter_max_length_on_error=0
+      - -c
+      - log_error_verbosity=terse
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set it in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
+      POSTGRES_DB: ${POSTGRES_DB:?set it in .env}
+      XEB_DB_USER: ${XEB_DB_USER:?set it in .env}
+      XEB_DB_PASSWORD: ${XEB_DB_PASSWORD:?set it in .env}
+    volumes:
+      - ./app/db-init:/docker-entrypoint-initdb.d:ro
+      - database-data:/var/lib/postgresql
+    healthcheck:
+      # Over TCP, so the first-time setup server (which does not listen on TCP) does not count.
+      test: ["CMD-SHELL", "pg_isready -q -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    networks: [internal]
+
+  migrate:
+    image: xeb
+    build: {context: ./app}
+    command: ["migrate"]
+    environment: &database-and-keys
+      POSTGRES_HOST: database
+      POSTGRES_DB: ${POSTGRES_DB:?set it in .env}
+      XEB_DB_USER: ${XEB_DB_USER:?set it in .env}
+      XEB_DB_PASSWORD: ${XEB_DB_PASSWORD:?set it in .env}
+      XEB_ENCRYPTION_KEY: ${XEB_ENCRYPTION_KEY:?set it in .env}
+      XEB_HASH_KEY: ${XEB_HASH_KEY:?set it in .env}
+    depends_on:
+      database: {condition: service_healthy}
+    networks: [internal]
+
+  app:
+    image: xeb
+    restart: unless-stopped
+    command: ["serve"]
+    environment:
+      <<: *database-and-keys
+      TGAPIKey: ${TGAPIKey:?set it in .env}
+      APIEndpoint: ${APIEndpoint:?set it in .env}
+      XEN_HCAPTCHA_SITEKEY: ${XEN_HCAPTCHA_SITEKEY:?set it in .env}
+      XEN_HCAPTCHA_SECRET: ${XEN_HCAPTCHA_SECRET:?set it in .env}
+      XEN_RECAPTCHA_SITEKEY: ${XEN_RECAPTCHA_SITEKEY:-}
+      XEN_RECAPTCHA_SECRET: ${XEN_RECAPTCHA_SECRET:-}
+      # Set only when a phrase file is given.
+      XEB_PHRASES_FILE: ${XEB_PHRASES_HOST_FILE:+/etc/xeb/phrases.txt}
+    volumes:
+      - ${XEB_PHRASES_HOST_FILE:-/dev/null}:/etc/xeb/phrases.txt:ro
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    networks: [internal]
+
+  nginx:
+    image: nginx:1.29-alpine
+    restart: unless-stopped
+    environment:
+      VIRTUAL_HOST: ${DOMAIN:?set it in .env}
+      LETSENCRYPT_HOST: ${DOMAIN:?set it in .env}
+      LETSENCRYPT_EMAIL: ${ADMIN_EMAIL:?set it in .env}
+      # The proxy's network, so that visitors' addresses are read from what it passes on.
+      TRUSTED_PROXY_CIDR: ${TRUSTED_PROXY_CIDR:?set it in .env}
+      UPSTREAM: app:8080
+    volumes:
+      - ./infrastructure/nginx/app.conf:/etc/nginx/templates/default.conf.template:ro
+    expose: ["80"]
+    depends_on: [app]
+    networks: [internal, nginx-proxy]
+
+networks:
+  internal:
+  nginx-proxy:
+    external: true
+
+volumes:
+  database-data:
