@@ -57,6 +57,8 @@ services:
 
   app:
     image: xeb
+    # Built by `migrate`; without this, Compose looks for it in a registry first.
+    pull_policy: never
     restart: unless-stopped
     command: ["serve"]
     environment:
