@@ -24,6 +24,27 @@ pub struct Chat {
     pub id: GroupId,
 }
 
+/// One marked part of a text. Only what kind it is matters.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Entity {
+    #[serde(rename = "type")]
+    pub kind: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Markup {
+    #[serde(default)]
+    pub inline_keyboard: Vec<Vec<Button>>,
+}
+
+/// Which of these a button has says whether it opens an address.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Button {
+    pub url: Option<IgnoredAny>,
+    pub login_url: Option<IgnoredAny>,
+    pub web_app: Option<IgnoredAny>,
+}
+
 #[derive(Clone, Deserialize)]
 pub struct Message {
     pub message_id: i64,
@@ -37,12 +58,23 @@ pub struct Message {
     /// Set when the message is sent on behalf of a chat.
     pub sender_chat: Option<Chat>,
     pub text: Option<String>,
+    /// What Telegram marked in the text, and in a media caption.
+    #[serde(default)]
+    pub entities: Vec<Entity>,
+    #[serde(default)]
+    pub caption_entities: Vec<Entity>,
+    /// Buttons under the message.
+    pub reply_markup: Option<Markup>,
     pub new_chat_members: Option<Vec<User>>,
     // Only whether a message carries these matters, not what they are.
     pub photo: Option<IgnoredAny>,
     pub video: Option<IgnoredAny>,
     pub video_note: Option<IgnoredAny>,
     pub document: Option<IgnoredAny>,
+    pub animation: Option<IgnoredAny>,
+    pub audio: Option<IgnoredAny>,
+    pub voice: Option<IgnoredAny>,
+    pub story: Option<IgnoredAny>,
     /// The message this one answers.
     pub reply_to_message: Option<Box<Message>>,
 }

@@ -1,5 +1,6 @@
 //! The filters a person's messages go through.
 
+mod content;
 mod early_media;
 mod media_delay;
 mod mute;

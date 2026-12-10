@@ -1,5 +1,6 @@
-//! `mediadelay`: nothing before verifying, and no media for some hours after.
+//! `mediadelay`: nothing before verifying, and no links or media for some hours after.
 
+use super::content::{has_link, has_media};
 use super::record_of_sender;
 use crate::bot::{Context, Flow, MessageHandler, Task};
 use crate::clock::now;
@@ -28,14 +29,10 @@ impl MessageHandler for MediaDelay {
             let name = mention_name(sender);
             let reply = if record.verified {
                 let hours = context.settings.mediadelaytime;
-                let has_media = message.photo.is_some()
-                    || message.video.is_some()
-                    || message.video_note.is_some()
-                    || message.document.is_some();
                 let waiting = record
                     .verified_at
                     .is_some_and(|at| at + i64::from(hours) * 3600 >= now());
-                if !(has_media && waiting) {
+                if !(waiting && (has_link(message) || has_media(message))) {
                     return Ok(Flow::Continue);
                 }
                 context.text("feature/mediaDelay", &[&name, &hours.to_string()])

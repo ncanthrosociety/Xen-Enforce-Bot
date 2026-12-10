@@ -173,13 +173,22 @@ fn text(text: &str) -> Value {
     json!({"text": text})
 }
 
-fn media() -> [Value; 4] {
+/// A message in which Telegram marked a link.
+fn link() -> Value {
+    json!({"text": "x.example", "entities": [{"type": "url", "offset": 0, "length": 9}]})
+}
+
+fn media() -> [Value; 8] {
     let file = json!({"file_id": "f"});
     [
         json!({"photo": [file]}),
         json!({"video": file}),
         json!({"video_note": file}),
         json!({"document": file}),
+        json!({"animation": file}),
+        json!({"audio": file}),
+        json!({"voice": file}),
+        json!({"story": {"id": 1}}),
     ]
 }
 
@@ -192,7 +201,7 @@ const FILTERS: [Flag; 3] = [
 #[tokio::test]
 async fn members_with_no_record_and_join_messages_are_left_alone() {
     let bot = Bot::new(&FILTERS).await;
-    for content in [text("see http://x"), media()[0].clone()] {
+    for content in [link(), media()[0].clone()] {
         assert!(bot.post(content).await.is_empty());
     }
     bot.challenged().await;
@@ -214,13 +223,15 @@ async fn the_mute_deletes_what_an_unverified_member_writes_and_nothing_else() {
 async fn with_nothing_switched_on_nothing_happens() {
     let bot = Bot::new(&[]).await;
     bot.challenged().await;
-    assert!(bot.post(text("see http://x")).await.is_empty());
+    assert!(bot.post(link()).await.is_empty());
     assert!(bot.post(media()[0].clone()).await.is_empty());
 }
 
 #[tokio::test]
-async fn an_unverified_member_posting_a_link_or_photo_is_removed() {
-    for content in [text("go to x.COM"), media()[0].clone()] {
+async fn an_unverified_member_posting_a_link_or_media_is_removed() {
+    let captioned = json!({"video": {"file_id": "f"},
+        "caption_entities": [{"type": "text_link", "offset": 0, "length": 1}]});
+    for content in [link(), captioned].into_iter().chain(media()) {
         let bot = Bot::new(&[Flag::KickUnverifiedMedia, Flag::MediaDelay]).await;
         bot.challenged().await;
         assert_eq!(
@@ -237,11 +248,16 @@ async fn an_unverified_member_posting_a_link_or_photo_is_removed() {
 }
 
 #[tokio::test]
-async fn plain_text_other_files_and_verified_members_are_not_early_media() {
+async fn plain_text_stickers_and_verified_members_are_not_early_media() {
     let bot = Bot::new(&[Flag::KickUnverifiedMedia]).await;
     bot.challenged().await;
     assert!(bot.post(text("welcome")).await.is_empty());
-    assert!(bot.post(media()[1].clone()).await.is_empty());
+    assert!(bot.post(text("see x.com")).await.is_empty());
+    assert!(
+        bot.post(json!({"sticker": {"file_id": "s"}}))
+            .await
+            .is_empty()
+    );
     bot.verified(0).await;
     assert!(bot.post(media()[0].clone()).await.is_empty());
 }
@@ -272,7 +288,7 @@ async fn the_delay_warns_an_unverified_member_about_anything() {
 }
 
 #[tokio::test]
-async fn the_delay_holds_media_back_until_its_hours_are_up() {
+async fn the_delay_holds_links_and_media_back_until_its_hours_are_up() {
     let bot = Bot::new(&[Flag::MediaDelay, Flag::KickUnverifiedMedia]).await;
     let groups = &bot.services.groups;
     groups
@@ -280,7 +296,7 @@ async fn the_delay_holds_media_back_until_its_hours_are_up() {
         .await
         .unwrap();
     bot.verified(2 * 3600 - 60).await;
-    for content in media() {
+    for content in media().into_iter().chain([link()]) {
         assert_eq!(
             bot.post(content).await,
             [
@@ -290,8 +306,14 @@ async fn the_delay_holds_media_back_until_its_hours_are_up() {
         );
     }
     assert!(bot.post(text("hello")).await.is_empty());
+    assert!(
+        bot.post(json!({"sticker": {"file_id": "s"}}))
+            .await
+            .is_empty()
+    );
     bot.verified(2 * 3600 + 60).await;
     assert!(bot.post(media()[0].clone()).await.is_empty());
+    assert!(bot.post(link()).await.is_empty());
 }
 
 #[tokio::test]
@@ -316,7 +338,7 @@ async fn a_record_that_cannot_be_read_gets_nobody_removed_or_deleted() {
     pool.execute("ALTER TABLE verify RENAME TO verify_gone")
         .await
         .unwrap();
-    assert!(bot.post(text("see http://x")).await.is_empty());
+    assert!(bot.post(link()).await.is_empty());
 }
 
 const BLOCKED: &str = "Buy my ZEBRA-QUARTZ Invented Phrase now http://x";
