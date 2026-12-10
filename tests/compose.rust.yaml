@@ -37,22 +37,8 @@ services:
       timeout: 3s
       retries: 90
 
-  # nginx in front of the program, which the address test runs in the test container
-  # (network alias `program`). One trusts every connecting address as its proxy, the other
-  # trusts only an address nobody here has.
-  nginx-trusting:
-    image: nginx:1.29-alpine
-    profiles: [edge]
-    environment: {TRUSTED_PROXY_CIDR: 0.0.0.0/0, UPSTREAM: "program:8080"}
-    volumes: ["../infrastructure/nginx/app.conf:/etc/nginx/templates/default.conf.template:ro"]
-  nginx-untrusting:
-    image: nginx:1.29-alpine
-    profiles: [edge]
-    environment: {TRUSTED_PROXY_CIDR: 192.0.2.0/24, UPSTREAM: "program:8080"}
-    volumes: ["../infrastructure/nginx/app.conf:/etc/nginx/templates/default.conf.template:ro"]
-
-  # --- The web stack (profile `web`): the program behind nginx, against a fake CAPTCHA
-  # service. Only nginx publishes a port, on the local address. ---
+  # --- The web stack (profile `web`): the program against a fake CAPTCHA service. Only the
+  # program publishes a port, on the local address. ---
   telegram:
     image: python:3-alpine
     profiles: [web]
@@ -82,6 +68,7 @@ services:
     image: xeb-parity
     profiles: [web]
     command: ["serve"]
+    ports: ["127.0.0.1::8080"]
     # An invented phrase, for the phrase-ban checks.
     volumes: ["./phrases.txt:/etc/xeb/phrases.txt:ro"]
     environment:
@@ -102,19 +89,6 @@ services:
     depends_on:
       migrate: {condition: service_completed_successfully}
       telegram: {condition: service_started}
-
-  nginx:
-    image: nginx:1.29-alpine
-    profiles: [web]
-    environment:
-      # Nothing here is a trusted proxy unless a test says so.
-      TRUSTED_PROXY_CIDR: ${TEST_TRUSTED_PROXY_CIDR:-192.0.2.0/24}
-      UPSTREAM: web:8080
-    volumes:
-      - ../infrastructure/nginx/app.conf:/etc/nginx/templates/default.conf.template:ro
-    depends_on: [web]
-    ports:
-      - "127.0.0.1::80"
 
 networks:
   default:

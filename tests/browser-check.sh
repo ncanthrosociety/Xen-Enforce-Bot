@@ -27,7 +27,7 @@ export TEST_RECAPTCHA_SITEKEY= TEST_RECAPTCHA_SECRET=     # the page offers hCap
 "${COMPOSE[@]}" down -v --remove-orphans >/dev/null 2>&1
 "${COMPOSE[@]}" build migrate >/dev/null || exit 1
 "${COMPOSE[@]}" up -d --wait database >/dev/null || exit 1
-"${COMPOSE[@]}" up -d nginx >/dev/null || exit 1
+"${COMPOSE[@]}" up -d web >/dev/null || exit 1
 LINK="browser-check-$(head -c 8 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 for _ in $(seq 1 60); do
     "${COMPOSE[@]}" exec -T database psql -q -U "$XEB_TEST_ADMIN_USER" -d xeb -v ON_ERROR_STOP=1 \
@@ -39,7 +39,7 @@ VALUES (hmac('1', :'hk', 'sha256'), pgp_sym_encrypt('1', :'ek', 'cipher-algo=aes
 SQL
     sleep 1
 done
-PORT="$("${COMPOSE[@]}" port nginx 80 | sed 's/.*://')"
+PORT="$("${COMPOSE[@]}" port web 8080 | sed 's/.*://')"
 echo "The new page is up on 127.0.0.1:$PORT with the real hCaptcha keys. Open:"
 echo "    http://$DOMAIN:$PORT/verify/index.php?actid=$LINK"
 echo

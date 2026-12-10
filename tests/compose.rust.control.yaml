@@ -1,5 +1,5 @@
 # Added only by the parity target (tests/targets/rust.py). ./tests/rust.sh does not use it:
-# there one program does both jobs and only nginx publishes a port.
+# there one program does both jobs and publishes the only port.
 services:
   # So the test runner can steer the fake services.
   telegram:

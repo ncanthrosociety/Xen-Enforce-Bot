@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks the Rust program in containers: formatting, clippy with warnings as errors, tests
-# against a real PostgreSQL, a real database outage, the program behind nginx with a fake
+# against a real PostgreSQL, a real database outage, the running program with a fake
 # Telegram (outages, a kill, a member joining, verifying and running out of time, a mute and a
 # blocked phrase), and a search of every log for secrets and user data.
 # Needs only Docker.
@@ -12,7 +12,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 
 IMAGE="rust:$(sed -n 's/^channel = "\(.*\)"/\1/p' app/rust-toolchain.toml)-slim"
-COMPOSE=(docker compose -f tests/compose.rust.yaml --profile edge --profile web)
+COMPOSE=(docker compose -f tests/compose.rust.yaml --profile web)
 NETWORK=xeb-rust-test
 status=0
 fail() { echo "FAIL: $*" >&2; status=1; }
@@ -107,36 +107,24 @@ else
 fi
 wait "$OUTAGE" || { fail "the outage test"; tail -n 25 "$WORK/logs/outage.log" >&2; }
 
-# --- The visitor's address through real nginx. ---
-# The test runs the program in the test container (alias `program`); nginx starts once it is up.
-docker run --rm --network "$NETWORK" --network-alias program \
-    -v "$PWD/app:/app" -v xeb-cargo:/usr/local/cargo/registry -v xeb-rustup:/usr/local/rustup \
-    -v xeb-target:/app/target -v "$WORK/signals:/signals" \
-    -e SIGNAL_DIR=/signals -e TEST_DB_HOST=database -e TEST_DB_PORT=5432 \
-    -e TEST_ADMIN_USER="$XEB_TEST_ADMIN_USER" -e TEST_ADMIN_PASSWORD="$XEB_TEST_ADMIN_PASSWORD" \
-    -e XEB_DB_USER="$XEB_TEST_APP_USER" -e XEB_DB_PASSWORD="$XEB_TEST_APP_PASSWORD" \
-    -e XEB_NGINX_TRUSTING=nginx-trusting:80 -e XEB_NGINX_UNTRUSTING=nginx-untrusting:80 \
-    -w /app "$IMAGE" cargo test --locked --test web_address -- --ignored --nocapture \
-    >"$WORK/logs/address.log" 2>&1 &
-ADDRESS=$!
-if wait_for_file "$WORK/signals/address-ready"; then
-    "${COMPOSE[@]}" up -d nginx-trusting nginx-untrusting >/dev/null 2>&1
-    touch "$WORK/signals/address-nginx-up"
-fi
-wait "$ADDRESS" || { fail "the address test"; tail -n 25 "$WORK/logs/address.log" >&2; }
-"${COMPOSE[@]}" logs --no-log-prefix nginx-trusting nginx-untrusting >"$WORK/logs/nginx.log" 2>&1
-
-# --- The web stack: pages, style sheets and logo through nginx; nothing else published. ---
+# --- The web stack: pages, style sheets and logo; nothing else published. ---
 if "${COMPOSE[@]}" build migrate >"$WORK/logs/build.log" 2>&1 \
-    && "${COMPOSE[@]}" up -d --wait nginx >>"$WORK/logs/build.log" 2>&1; then
-    docker run --rm --network "$NETWORK" -i python:3-alpine python -I - <<'PY' || fail "the pages through nginx"
+    && "${COMPOSE[@]}" up -d --wait web >>"$WORK/logs/build.log" 2>&1; then
+    docker run --rm --network "$NETWORK" -i python:3-alpine python -I - <<'PY' || fail "the pages"
 import sys, urllib.error, urllib.request
 def get(path):
     try:
-        with urllib.request.urlopen("http://nginx:80" + path, timeout=15) as r:
+        with urllib.request.urlopen("http://web:8080" + path, timeout=15) as r:
             return r.status, r.headers, r.read()
     except urllib.error.HTTPError as e:
         return e.code, e.headers, e.read()
+import time
+for _ in range(60):  # The program takes a moment to listen.
+    try:
+        get("/healthz")
+        break
+    except OSError:
+        time.sleep(0.5)
 bad = []
 def check(ok, what):
     if not ok:
@@ -152,15 +140,12 @@ check(get("/healthz")[0] == 200, "/healthz")
 check(b"No activation ID" in get("/verify/verify.php")[2], "a GET of the form handler is sent back to the page")
 for path in ("/etc/passwd", "/verify/../../etc/passwd", "/verify/index.php%00.php"):
     check(get(path)[0] in (400, 404), "a file path is refused: " + path)
-print("through nginx:", "ok" if not bad else "FAILED: " + "; ".join(bad))
+print("pages:", "ok" if not bad else "FAILED: " + "; ".join(bad))
 sys.exit(1 if bad else 0)
 PY
     published="$(docker ps --filter "label=com.docker.compose.project=xeb-rust-test" --format '{{.Names}} {{.Ports}}' | grep -- '->' || true)"
-    unexpected="$(printf '%s\n' "$published" | grep -v '^xeb-rust-test-nginx-1 127\.0\.0\.1:[0-9]*->80/tcp' | grep . || true)"
+    unexpected="$(printf '%s\n' "$published" | grep -v '^xeb-rust-test-web-1 127\.0\.0\.1:[0-9]*->8080/tcp' | grep . || true)"
     [ -z "$unexpected" ] || fail "a port is published that should not be: $unexpected"
-    if grep -nE '^\s*(root|alias|fastcgi_pass|index)\b' infrastructure/nginx/app.conf; then
-        fail "app.conf serves files or runs PHP"
-    fi
     # --- Requests that carry a link ID and a token, through every kind of failure. ---
     LINK=web-link-8f3b6a1c9d2e4075 TOKEN=tok-3c8e1f7a5d9b2046
     "${COMPOSE[@]}" exec -T database psql -q -U "$XEB_TEST_ADMIN_USER" -d xeb -v ON_ERROR_STOP=1 \
@@ -187,15 +172,10 @@ SQL
     expect 200 "a good token" POST /verify/verify.php "actid=$LINK&h-captcha-response=good-token"
     # Oversized and malformed requests are refused, whatever they carry.
     expect 413 "an oversized body" POST "/verify/verify.php?actid=$LINK" @3000000
-    expect 414 "an oversized address" GET "/verify/index.php?actid=$LINK&x=$(head -c 20000 /dev/zero | tr '\0' a)"
     expect 200 "a malformed escape" GET "/verify/index.php?actid=%zz%ff%fe$LINK"
     expect 200 "an escaped NUL" GET "/verify/index.php?actid=$LINK%00"
     expect 200 "after those" GET /healthz
-    # The program stopped: nginx answers, and what it logs must not hold the link or token.
-    "${COMPOSE[@]}" stop web >/dev/null 2>&1
-    expect 502 "the page with the program stopped" GET "/verify/index.php?actid=$LINK"
-    expect 502 "a submission with the program stopped" POST /verify/verify.php "$form"
-    "${COMPOSE[@]}" start web >/dev/null 2>&1
+    "${COMPOSE[@]}" restart web >/dev/null 2>&1
     for _ in $(seq 1 30); do [ "$(probe GET /healthz | head -n1)" = 200 ] && break; sleep 1; done
     expect 200 "the program started again" GET /healthz
     # The database stopped: the program stays up, says so, and recovers.
@@ -222,16 +202,14 @@ SQL
         expect 200 "the page $1" GET "/verify/index.php?actid=$LINK"
     }
     # Containers are stopped and started directly: Compose would start their dependencies too.
-    # Telegram unreachable when the program starts. nginx is restarted as addresses may move.
+    # Telegram unreachable when the program starts.
     docker stop "$TELEGRAM_ID" >/dev/null
     docker restart "$WEB_ID" >/dev/null
-    "${COMPOSE[@]}" restart nginx >/dev/null 2>&1
     pages_load "with Telegram unreachable"
     web_running || fail "the program ended because Telegram was unreachable"
     docker start "$TELEGRAM_ID" >/dev/null
     bot reset >/dev/null || fail "the fake Telegram did not come back"
     bot polled 0 || fail "the bot did not connect once Telegram was back"
-    "${COMPOSE[@]}" restart nginx >/dev/null 2>&1
 
     # A forced error and a forced panic: one short reply each, the same tag in the log.
     WORDS=bot-words-5c1e9a7f2d64
@@ -278,7 +256,6 @@ SQL
     bot reset "{\"member_name\": \"$NAME\"}"
     docker start "$WEB_ID" >/dev/null
     bot polled 0 || fail "the bot did not start for the member's life"
-    "${COMPOSE[@]}" restart nginx >/dev/null 2>&1
     pages_load "before the member joins"
     # The link IDs come from the welcomes, and join the values no log may hold.
     take_link() {   # take_link <how many welcomes so far>: sets MEMBER_LINK and WELCOME
@@ -335,7 +312,7 @@ SQL
 else
     fail "the web stack did not start"; tail -n 20 "$WORK/logs/build.log" >&2
 fi
-for service in web nginx telegram; do
+for service in web telegram; do
     "${COMPOSE[@]}" logs --no-log-prefix "$service" >"$WORK/logs/$service.log" 2>&1
 done
 

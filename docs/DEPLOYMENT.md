@@ -58,5 +58,8 @@ docker compose -f docker-compose.xeb.yaml down -v
 
 ## Known gap
 
-The program and its nginx never log a verification link. The external `nginx-proxy` logs
-full addresses by default, link included; settle that before production.
+The program never logs a verification link. The external `nginx-proxy` logs full addresses
+by default, link included; settle that before production.
+
+The program takes the visitor's address from the `X-Real-IP` header `nginx-proxy` sets. A
+custom `/etc/nginx/proxy.conf` on the proxy replaces those headers and must set it too.

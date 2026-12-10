@@ -1,4 +1,4 @@
-"""One request to the web stack through nginx, for ./tests/rust.sh.
+"""One request to the web stack, for ./tests/rust.sh.
 
   web_probe.py METHOD PATH [BODY | @N]    @N sends N bytes of 'a'
 
@@ -19,7 +19,7 @@ elif raw.startswith("@"):
     data = b"a" * int(raw[1:])
 else:
     data = raw.encode()
-request = urllib.request.Request("http://nginx:80" + path, data=data, method=method)
+request = urllib.request.Request("http://web:8080" + path, data=data, method=method)
 try:
     with urllib.request.urlopen(request, timeout=30) as response:
         status, body = response.status, response.read().decode("utf-8", "replace")

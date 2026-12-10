@@ -97,8 +97,8 @@ def wait_for_database():
         timeout=120)
 
 
-def nginx_url():
-    return "http://" + compose("port", "nginx", "80").strip()
+def program_url():
+    return "http://" + compose("port", "web", "8080").strip()
 
 
 def start_stack():
@@ -109,15 +109,14 @@ def start_stack():
     compose("build", "migrate")
     compose("up", "-d", "--wait", "database")
     # The web service waits for the migration, which also makes the schema for the data scenarios.
-    compose("up", "-d", "nginx", "telegram")
-    state.web_url = nginx_url()
+    compose("up", "-d", "web", "telegram")
+    state.web_url = program_url()
     state.fake_url = "http://" + compose("port", "telegram", "8081").strip()
     wait_for("the fake services", lambda: http("/"))
     wait_for("the web server", web_answers)
 
 
 def web_answers():
-    """nginx answers before the program does, with an error page."""
     return not fetch("/verify/xga.nav.css").startswith("HTTP")
 
 
@@ -261,8 +260,8 @@ def member_link(provider):
 
 
 def restart_web():
-    compose("up", "-d", "--no-deps", "--force-recreate", "web", "nginx")
-    state.web_url = nginx_url()
+    compose("up", "-d", "--no-deps", "--force-recreate", "web")
+    state.web_url = program_url()
     wait_for("the web server", web_answers)
 
 

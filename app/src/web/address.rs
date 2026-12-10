@@ -1,5 +1,6 @@
-//! The visitor's address, as reported by nginx. nginx works it out from the trusted proxy
-//! and puts it, alone, in `X-Real-IP`; the program only checks it is an IP address.
+//! The visitor's address, as reported by the proxy in front. `nginx-proxy` puts the address
+//! that connected to it, alone, in `X-Real-IP`, replacing anything the visitor sent; the
+//! program only checks it is an IP address.
 //! It is sent to the CAPTCHA service and never stored or logged.
 
 use std::net::IpAddr;
